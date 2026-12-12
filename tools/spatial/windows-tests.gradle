@@ -1,0 +1,18 @@
+// The Windows Java launcher reads @argument files using its native code page.
+// Gradle writes UTF-8: use the existing ASCII 8.3 alias for test classpaths.
+allprojects {
+    tasks.withType(Test).configureEach {
+        doFirst {
+            def shortRoot = rootProject.findProperty('moonlightShortProjectRoot')
+            if (shortRoot) {
+                def projectPrefix = rootProject.projectDir.absolutePath + File.separator
+                classpath = project.files(classpath.files.collect { entry ->
+                    def path = entry.absolutePath
+                    path.startsWith(projectPrefix)
+                            ? new File(shortRoot.toString(), path.substring(projectPrefix.length()))
+                            : entry
+                })
+            }
+        }
+    }
+}

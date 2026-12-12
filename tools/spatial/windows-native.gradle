@@ -1,0 +1,36 @@
+import groovy.json.JsonOutput
+
+// Windows ndk-build prints paths in GBK, while AGP reads its dry-run as UTF-8.
+// Repair only the generated metadata; compilation still uses the original makefiles.
+gradle.projectsEvaluated {
+    def app = rootProject.project(':app')
+    def root = rootProject.projectDir.absolutePath
+    def damagedRoot = new String(root.getBytes('GBK'), 'UTF-8')
+    def replacements = [root, root.replace('\\', '/')].collect { actual ->
+        def damaged = new String(actual.getBytes('GBK'), 'UTF-8')
+        [
+            JsonOutput.toJson(damaged).substring(1, JsonOutput.toJson(damaged).length() - 1),
+            JsonOutput.toJson(actual).substring(1, JsonOutput.toJson(actual).length() - 1),
+            damaged.replace('\\', '\\\\'),
+            actual.replace('\\', '\\\\'),
+        ]
+    }
+    def repairMetadata = {
+        if (damagedRoot == root) return
+        app.fileTree('build/.cxx') {
+            include '**/android_gradle_build*.json'
+        }.each { metadata ->
+            def original = metadata.getText('UTF-8')
+            def repaired = original
+            replacements.each { pair ->
+                // GSON can write literal Unicode; JsonOutput escapes it.
+                repaired = repaired.replace(pair[0], pair[1]).replace(pair[2], pair[3])
+            }
+            if (repaired != original) metadata.write(repaired, 'UTF-8')
+        }
+    }
+    app.tasks.configureEach {
+        if (name.startsWith('configureNdkBuild')) doLast { repairMetadata() }
+        if (name.startsWith('buildNdkBuild')) doFirst { repairMetadata() }
+    }
+}

@@ -19,6 +19,8 @@
     public void sendMouseHighResScroll(short);
     public void sendMouseHighResHScroll(short);
     public void sendMousePosition(short,short,short,short);
+    public void sendMouseButtonDown(byte);
+    public void sendMouseButtonUp(byte);
 }
 -keepclassmembers class com.limelight.Game {
     public void setControllerManager(com.limelight.binding.input.advance_setting.ControllerManager);
@@ -93,6 +95,7 @@
 # Cursor instrumentation checks negotiated mode across the target/test APK boundary.
 -keepclassmembers class com.limelight.CursorServiceManager {
     public boolean isServiceRunning();
+    private boolean localModeActive;
 }
 
 # Remote-IME instrumentation constructs the controller via default arguments and
@@ -182,4 +185,10 @@
 # Device picker instrumentation resolves layout ids on the minified target APK.
 -keepclassmembers class com.limelight.R$id {
     int device_keyboard_scroll;
+}
+
+# Spatial resolution instrumentation seeds and verifies the previous zoom state.
+-keepclassmembers class com.limelight.utils.PanZoomHandler {
+    private float scaleFactor;
+    private boolean userTransformActive;
 }
