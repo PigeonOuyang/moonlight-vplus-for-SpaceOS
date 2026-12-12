@@ -84,6 +84,42 @@ CI 使用 GitHub 托管 Ubuntu runner、固定版本音频触觉 SDK 和 Android
 此 CI 不要求发布签名密钥或 Firebase 配置。PICO 模拟器、设备输入和真实串流
 不在 GitHub 托管 runner 执行；这些项目需要以下独立设备验证。
 
+## 同步上游与维护 SpaceOS 分支
+
+新增 [Sync upstream master](.github/workflows/upstream-sync.yml)，每天约北京时间
+06:23 执行，也可在 Actions 中选择此工作流、选择 `spaceos` 分支后手动运行。
+定时工作流位于默认分支 `spaceos`，只更新本 Fork 的 `master`。
+
+- 上游固定为 `qiin2333/moonlight-vplus` 的 `master`。
+- 只接受 fast-forward；已是最新时不推送，分支分叉时停止并报告。
+- 使用 GitHub 自带的 `GITHUB_TOKEN`，仅此工作流声明 `contents: write`。
+  无需把整个仓库的默认工作流权限改成写入，也无需保存个人 Token。
+- 不创建 PR、不推送标签、不修改 `spaceos`。
+- `GITHUB_TOKEN` 发起的 push 不会自动触发其他 push 工作流，因此不会因为同步
+  master 而运行继承的 Android CI 或 USB/IP 构建。
+- 如 GitHub 拒绝同步，查看 Actions 日志并手动处理；工作流不会覆盖分支历史。
+
+`master` 更新后，按需要手动将主线合入 `spaceos`。在干净工作区执行：
+
+```bash
+git fetch upstream
+git fetch origin
+git switch master
+git merge --ff-only origin/master
+git merge --ff-only upstream/master
+git push origin master
+git switch spaceos
+git merge --ff-only origin/spaceos
+git merge upstream/master
+```
+
+合并冲突需要人工处理。先按上述构建与 PICO 验证步骤完成检查，再执行
+`git push origin spaceos`，触发现有 SpaceOS CI；CI 构建调试安装包与报告。
+此维护方式不需要向上游提交 PR，也不自动发布正式 Release。
+
+工作流仅在本 Fork 的默认 `spaceos` 分支运行；如果未来更改默认分支或仓库名，
+同时更新工作流的仓库与分支条件。
+
 ## PICO 环境验证
 
 安装官方 PICO 模拟器并启动测试实例。Windows 可以使用：

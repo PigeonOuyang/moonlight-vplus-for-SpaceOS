@@ -1,0 +1,58 @@
+name: Sync upstream master
+
+on:
+  schedule:
+    # UTC 22:23，约北京时间次日 06:23；错开整点。
+    - cron: '23 22 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-upstream-master
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: 同步上游 master
+    if: github.repository == 'PigeonOuyang/moonlight-vplus-for-SpaceOS' && github.ref == 'refs/heads/spaceos'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 检出 Fork 的 master
+        uses: actions/checkout@v5
+        with:
+          ref: master
+          fetch-depth: 0
+          submodules: false
+
+      - name: 快进同步上游
+        shell: bash
+        run: |
+          set -euo pipefail
+          git remote add upstream https://github.com/qiin2333/moonlight-vplus.git
+          git fetch --no-tags upstream \
+            refs/heads/master:refs/remotes/upstream/master
+          before=$(git rev-parse HEAD)
+          after=$(git rev-parse refs/remotes/upstream/master)
+
+          if [[ "$before" == "$after" ]]; then
+            echo 'master 已与上游一致。' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          if ! git merge-base --is-ancestor HEAD refs/remotes/upstream/master; then
+            echo '::error::Fork 的 master 与上游分叉，请检查分支历史后手动处理。'
+            exit 1
+          fi
+
+          git merge --ff-only refs/remotes/upstream/master
+          git push origin HEAD:refs/heads/master
+          {
+            echo '### 上游同步完成'
+            echo
+            echo "- master：\`$before\` → \`$after\`"
+            echo '- spaceos 保持原样，请按 SPATIAL.md 手动合入并验证。'
+            echo '- 使用 GITHUB_TOKEN 推送，不自动触发 master 的 push 工作流。'
+          } >> "$GITHUB_STEP_SUMMARY"
