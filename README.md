@@ -1,3 +1,22 @@
+## Moonlight V+ for SpaceOS（首版）
+
+仓库：[PigeonOuyang/moonlight-vplus-for-SpaceOS](https://github.com/PigeonOuyang/moonlight-vplus-for-SpaceOS)。
+
+本分支基于 [qiin2333/moonlight-vplus](https://github.com/qiin2333/moonlight-vplus)
+12.18.1（`43d726bc`），为 PICO SpaceOS 增加 `spatial` 构建变体。
+
+- 保留原界面和 Activity 导航，完成基础空间多窗口适配。
+- 使用 `VideoComponent` 承载串流视频，只在串流页面创建视频平面。
+- 串流窗口和视频视口随实际分辨率调整，切换后恢复 100% 缩放；保留系统圆角。
+- 提供空间内串流菜单入口，补齐手柄触控与眼手 hover 光标同步。
+- 新增 [SpaceOS CI](.github/workflows/spaceos-ci.yml)，构建调试 APK、设备测试包并运行相关单测。
+
+这是基础适配首版；统一单窗口导航尚属后续设计，实体设备上的眼追精度与连续 hover
+仍需验证。构建、安装、验证范围及已知限制见 [SPATIAL.md](SPATIAL.md)。
+以下保留 Moonlight V+ 上游项目说明及贡献者信息。
+
+---
+
 <div align="center">
   <img src="./app/src/main/res/drawable/vplus.webp" width="100" alt="Moonlight V+ Logo">
 

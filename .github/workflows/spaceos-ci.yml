@@ -1,0 +1,108 @@
+name: SpaceOS CI
+
+on:
+  push:
+    branches: [spaceos]
+  pull_request:
+    branches: [spaceos, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  AUDIO_HAPTICS_SDK_REF: b3f97c3bb7500ea7b1985aea568e5c7b40308d3b
+  AUDIO_HAPTICS_SDK_DIR: ${{ github.workspace }}/.deps/moonlight-audio-haptics
+  GITHUB_OAUTH_CLIENT_ID: ${{ vars.OAUTH_CLIENT_ID }}
+
+jobs:
+  spatial:
+    name: SpaceOS 构建与回归检查
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: 检出源码与子模块
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: 准备 Android 构建环境
+        uses: ./.github/actions/setup-android-check
+        with:
+          audio-sdk-ref: ${{ env.AUDIO_HAPTICS_SDK_REF }}
+          cache-scope: spaceos-build
+
+      - name: 运行串流会话、坐标映射与解码会话单测
+        run: >-
+          ./gradlew :app:testSpatialDebugUnitTest
+          --tests '*StreamSessionCoordinatorTest'
+          --tests '*StreamPositionMappingTest'
+          --tests '*PyrowaveDecoderSessionTest'
+          --stacktrace
+
+      - name: 编译普通 Android 变体
+        run: ./gradlew :app:compileNonRootDebugKotlin --stacktrace
+
+      - name: 构建 SpaceOS 应用与设备测试包
+        run: >-
+          ./gradlew :app:assembleSpatialDebug
+          :app:assembleSpatialDebugAndroidTest --stacktrace
+
+      - name: 检查 APK 签名与原生库
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/spatial/debug/app-spatial-debug.apk
+          tests=app/build/outputs/apk/androidTest/spatial/debug/app-spatial-debug-androidTest.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$tests"
+          entries=$(unzip -Z1 "$apk")
+          for library in libpyrowave-shared.so libmoonlight_usbip.so libc++_shared.so; do
+            grep -Fxq "lib/arm64-v8a/$library" <<< "$entries"
+          done
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk"
+
+      - name: 上传 SpaceOS 调试安装包
+        uses: actions/upload-artifact@v4
+        with:
+          name: moonlight-spaceos-debug
+          path: app/build/outputs/apk/spatial/debug/app-spatial-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: 上传 PICO 设备回归测试包
+        uses: actions/upload-artifact@v4
+        with:
+          name: moonlight-spaceos-device-tests
+          path: app/build/outputs/apk/androidTest/spatial/debug/app-spatial-debug-androidTest.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: 上传检查报告与混淆映射
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: moonlight-spaceos-check-reports
+          path: |
+            app/build/reports/tests/testSpatialDebugUnitTest/
+            app/build/test-results/testSpatialDebugUnitTest/
+            app/build/outputs/mapping/spatialDebug/mapping.txt
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: 说明设备验证范围
+        shell: bash
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<'SUMMARY'
+          ### SpaceOS 首版检查
+
+          - 已运行串流会话、坐标映射与解码会话单测。
+          - 已编译普通 Android 变体，检查共享代码兼容性。
+          - 已构建并校验 SpaceOS 应用和设备测试 APK。
+          - GitHub 托管 runner 不运行 PICO 模拟器；窗口、输入和真实串流验证请按 SPATIAL.md 在 PICO 环境执行。
+          SUMMARY
