@@ -226,6 +226,19 @@ class CursorServiceManager(
         postApplyCurrentCursor()
     }
 
+    /** Also synchronize the touchpad baseline so a later pinch/touch cannot jump. */
+    fun showSpatialHoverCursorAt(x: Float, y: Float) {
+        for (context in relativeTouchContextMap) {
+            (context as? RelativeTouchContext)?.setLocalCursorPosition(x, y)
+        }
+        // In video cursor mode the host draws the cursor in the streamed frame.
+        if (!localModeActive || cursorOverlay == null) return
+        touchCursorVisible = true
+        cursorOverlay.show()
+        cursorOverlay.updateCursorPosition(x, y)
+        postApplyCurrentCursor()
+    }
+
     fun hideTouchCursor() {
         if (!touchCursorVisible) return
 

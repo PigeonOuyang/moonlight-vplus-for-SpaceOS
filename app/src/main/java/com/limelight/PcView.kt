@@ -409,7 +409,7 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
         super.onCreate(savedInstanceState)
         ConfigurationSyncScheduler.runNow(this)
 
-        easyTierController = EasyTierController(this, this, lastNonConfigurationInstance as? Long)
+        easyTierController = EasyTierController(this, this, retainedPlatformState as? Long)
         if (savedInstanceState == null) {
             easyTierController?.startOnEntry()
         }
@@ -503,7 +503,7 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
         Dialog.closeDialogs()
     }
 
-    override fun onRetainNonConfigurationInstance(): Any? = easyTierController?.ownedSession
+    override fun retainPlatformState(): Any? = easyTierController?.ownedSession
 
     override fun onDestroy() {
         AboutDialogLauncher.release(this)

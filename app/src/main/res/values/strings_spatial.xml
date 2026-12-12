@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="spatial_video_surface_error">Unable to initialize the SpaceOS video surface.</string>
+    <string name="spatial_open_stream_menu">Open stream menu</string>
+</resources>

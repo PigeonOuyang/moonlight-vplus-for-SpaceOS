@@ -109,6 +109,7 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Point
+import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.hardware.input.InputManager
 import android.media.AudioManager
@@ -302,6 +303,7 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
     private var pipOverlayRestoreGeneration = 0L
     private var autoEnterPip = false
     private var surfaceCreated = false
+    private var spatialVideoOutput: com.limelight.spatial.SpatialVideoOutput? = null
     var analyticsManager: AnalyticsManager? = null
     var streamStartTime: Long = 0
     var accumulatedStreamTime: Long = 0
@@ -708,6 +710,34 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
             return
         }
 
+        spatialVideoOutput = com.limelight.spatial.SpatialPlatform.attachVideo(
+            this, streamView, prefConfig.width, prefConfig.height,
+            onReady = {
+                if (surfaceCreated && !destroying && !isFinishing) {
+                    val holder = streamView.holder
+                    spatialVideoOutput?.surface?.let { setVideoSurfaceFrameRate(it) }
+                    surfaceChanged(holder, PixelFormat.TRANSPARENT, streamView.width, streamView.height)
+                }
+            },
+            onError = { error ->
+                LimeLog.severe("SpaceOS video output failed: ${error.message}")
+                Toast.makeText(this, R.string.spatial_video_surface_error, Toast.LENGTH_LONG).show()
+                finish()
+            },
+            onOpenMenu = {
+                if (!destroying && !isFinishing && !isDestroyed &&
+                    conn != null && !isApplyingDisplaySettings) {
+                    showGameMenuDialog(null)
+                }
+            },
+        )
+        if (spatialVideoOutput != null) {
+            // SpatialView sits above backgroundTouchView in the original XML.
+            // Keep all stream input on the original StreamView.
+            streamView.setOnTouchListener(this)
+            streamView.setOnHoverListener { view, event -> onGenericMotion(view, event) }
+            updateStreamViewSize(prefConfig.width, prefConfig.height)
+        }
         streamView.holder.addCallback(this)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -2153,7 +2183,13 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         crownInputDialog?.dismiss()
         endStartWheelDisconnect(disconnect = false)
         resolutionSwitchController.cancel()
-        if (conn != null) stopConnection(StreamStopReason.ACTIVITY_DESTROYED)
+        val spatialOutputToClose = spatialVideoOutput
+        spatialVideoOutput = null
+        if (conn != null) {
+            stopConnection(StreamStopReason.ACTIVITY_DESTROYED) { spatialOutputToClose?.close() }
+        } else {
+            spatialOutputToClose?.close()
+        }
         // 会话真正结束(finish)时丢弃未消费的暂存画面;recreate() 重建不在此列
         if (isFinishing) {
             StreamReconnectBackdrop.clear()
@@ -2823,11 +2859,14 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
 
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
         if (usbForwarding?.consumes(event.device) == true) return true
-        return touchInputHandler.handleMotionEvent(getMotionEventTargetView(), event) || super.onGenericMotionEvent(event)
+        val view = getMotionEventTargetView()
+        if (spatialVideoOutput != null && touchInputHandler.handleSpatialHover(view, event)) return true
+        return touchInputHandler.handleMotionEvent(view, event) || super.onGenericMotionEvent(event)
     }
 
     override fun onGenericMotion(view: View, event: MotionEvent): Boolean {
         if (usbForwarding?.consumes(event.device) == true) return true
+        if (spatialVideoOutput != null && touchInputHandler.handleSpatialHover(view, event)) return true
         return touchInputHandler.handleMotionEvent(view, event)
     }
 
@@ -2839,7 +2878,8 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
                 view.requestUnbufferedDispatch(event)
             }
         }
-        return touchInputHandler.handleMotionEvent(view, event)
+        return touchInputHandler.handleMotionEvent(view, event,
+            streamCoordinatesAreLocal = spatialVideoOutput != null && view === streamView)
     }
 
     /** Returns whether callbacks from [connection] still belong to this session. */
@@ -2913,7 +2953,7 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
      * 停止连接并清理相关资源。
      * 后台恢复保留保活服务，Surface 销毁和 onStop 的先后顺序不影响该决定。
      */
-    private fun stopConnection(reason: StreamStopReason) {
+    private fun stopConnection(reason: StreamStopReason, afterStop: (() -> Unit)? = null) {
         if (::notificationOverlayManager.isInitialized) notificationOverlayManager.reset()
         if (::touchInputHandler.isInitialized) {
             touchInputHandler.cancelNonRootTouchpad()
@@ -2982,12 +3022,14 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         // Native shutdown remains off the UI thread.
         if (connection == null) {
             directUse?.close()
+            afterStop?.invoke()
         } else {
             Thread {
                 try {
                     connection.stop()
                 } finally {
                     directUse?.close()
+                    afterStop?.let { runOnUiThread(it) }
                 }
             }.start()
         }
@@ -3321,6 +3363,19 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
     }
 
     private fun updateStreamViewSize(width: Int, height: Int, forceFixedSize: Boolean) {
+        if (spatialVideoOutput != null) {
+            // Window dimensions are presentation-only. The Spatial texture follows
+            // codec resolution changes without allocating a replacement Surface.
+            if (spatialVideoOutput?.updateVideoSize(width, height) == true) {
+                panZoomHandler.resetTransform()
+            }
+            streamView.holder.setSizeFromLayout()
+            streamView.setDesiredAspectRatio(
+                if (prefConfig.stretchVideo) 0.0 else width.toDouble() / height
+            )
+            streamView.requestLayout()
+            return
+        }
         val screenSize = Point()
         currentTargetDisplay.getRealSize(screenSize)
 
@@ -3480,15 +3535,27 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         }
         if (destroying || isFinishing || streamSession.isTerminal || streamSession.shouldResumeSession) return
 
+        val outputSurface = spatialVideoOutput?.let { output ->
+            // SpatialView initializes asynchronously; start only after its video
+            // texture is ready, and never decode into the transparent input view.
+            output.surface?.takeIf { it.isValid } ?: return
+        } ?: holder.surface
+
         val shouldPrepareFramegen =
             streamSession.canStartConnection || (connected && framegenCapture == null && shouldUseFramegen())
 
-        decoderRenderer?.setRenderTarget(holder)
+        if (spatialVideoOutput != null) {
+            decoderRenderer?.setOutputSurface(outputSurface)
+        } else {
+            decoderRenderer?.setRenderTarget(holder)
+        }
 
         if (shouldPrepareFramegen) {
-            prepareFramegenSurface(holder.surface, streamSession.canStartConnection)
-        } else if (framegenCapture != null) {
-            configureFramegenOutputSurface(holder.surface)
+            prepareFramegenSurface(outputSurface, streamSession.canStartConnection)
+        } else if (framegenCapture != null && spatialVideoOutput == null) {
+            // Spatial keeps the surface already bound by prewarmFramegen().
+            // Only an Android SurfaceHolder may replace its native window here.
+            configureFramegenOutputSurface(outputSurface)
         }
 
         if (streamSession.markConnectionAttempted()) {
@@ -3548,7 +3615,22 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
 
     override fun surfaceCreated(holder: SurfaceHolder) {
         surfaceCreated = true
+        if (spatialVideoOutput != null) {
+            val canvas = holder.lockCanvas()
+            if (canvas != null) {
+                try {
+                    canvas.drawColor(android.graphics.Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR)
+                } finally {
+                    holder.unlockCanvasAndPost(canvas)
+                }
+            }
+        }
 
+        val outputSurface = spatialVideoOutput?.surface ?: holder.surface
+        setVideoSurfaceFrameRate(outputSurface)
+    }
+
+    private fun setVideoSurfaceFrameRate(outputSurface: Surface) {
         val outputFps = framegenPresentationFps()
         val desiredFrameRate: Float = if (DisplayModeManager.mayReduceRefreshRate(prefConfig) || desiredRefreshRate < outputFps) {
             outputFps.toFloat()
@@ -3557,13 +3639,13 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            holder.surface.setFrameRate(
+            outputSurface.setFrameRate(
                 desiredFrameRate,
                 Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
                 Surface.CHANGE_FRAME_RATE_ALWAYS
             )
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            holder.surface.setFrameRate(
+            outputSurface.setFrameRate(
                 desiredFrameRate,
                 Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE
             )
@@ -3574,6 +3656,11 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         if (!surfaceCreated) {
             throw IllegalStateException("Surface destroyed before creation!")
         }
+        if (spatialVideoOutput != null) surfaceCreated = false
+        // SpaceOS resizing may recreate the transparent Android input surface.
+        // Its loss does not invalidate the independent VideoComponent surface.
+        if (spatialVideoOutput?.surface?.isValid == true &&
+            streamInForeground && !isFinishing && !destroying) return
 
         // Detach the optional native Surface consumer before Android releases
         // the window. This is a no-op for MediaCodec and prevents a pending

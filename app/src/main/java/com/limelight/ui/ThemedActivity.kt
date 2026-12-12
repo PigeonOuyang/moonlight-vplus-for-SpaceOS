@@ -29,7 +29,7 @@ private fun Context.withNightOverrideSafely(): Context {
 }
 
 /** Applies the app palette before subclasses inflate views, on every supported API. */
-open class ThemedActivity : android.app.Activity() {
+open class ThemedActivity : PlatformActivity() {
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(newBase.withNightOverrideSafely())
     }
@@ -51,7 +51,7 @@ open class ThemedActivity : android.app.Activity() {
 }
 
 /** Applies the app palette before subclasses inflate views, on every supported API. */
-open class ThemedComponentActivity : androidx.activity.ComponentActivity() {
+open class ThemedComponentActivity : PlatformComponentActivity() {
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(newBase.withNightOverrideSafely())
     }

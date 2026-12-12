@@ -46,6 +46,13 @@ class PanZoomHandler(
         gestureDetector.onTouchEvent(motionEvent)
     }
 
+    /** Start a changed Spatial stream at its base placement and 100% zoom. */
+    fun resetTransform() {
+        scaleFactor = 1f
+        userTransformActive = false
+        handleSurfaceChange()
+    }
+
     private fun updateDimensions(): Boolean {
         if (parent == null) parent = streamView.parent as? View
         val currentParent = parent ?: return false

@@ -1,0 +1,8 @@
+<resources>
+    <!-- VideoComponent supplies the picture. Do not allocate or draw a window
+         background or fallback; Android flavors retain their black background. -->
+    <style name="StreamBaseTheme" parent="AppBaseTheme">
+        <item name="android:windowBackground">@null</item>
+        <item name="android:windowBackgroundFallback">@null</item>
+    </style>
+</resources>

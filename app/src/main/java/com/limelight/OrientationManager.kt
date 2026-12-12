@@ -54,6 +54,10 @@ class OrientationManager(
      * 始终基于 [originalWidth]/[originalHeight]，不受服务端运行时分辨率变更影响。
      */
     fun setPreferredOrientation() {
+        if (com.limelight.spatial.SpatialPlatform.isSpatialWindow(activity)) {
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            return
+        }
         val display = displayProvider()
 
         val desiredOrientation = when {
@@ -83,6 +87,7 @@ class OrientationManager(
      * - 用户物理旋转后通知服务端
      */
     fun onConfigurationChanged() {
+        if (com.limelight.spatial.SpatialPlatform.isSpatialWindow(activity)) return
         if (isServerInitiatedRotation) {
             // 服务端推送的旋转已到位，取消安全兜底定时器，立即恢复自由旋转
             handler.removeCallbacksAndMessages(null)
@@ -103,6 +108,7 @@ class OrientationManager(
      * - rotableScreen=false：若服务端方向与用户配置不匹配，重置服务端旋转
      */
     fun syncOrientationOnFirstFrame(serverWidth: Int, serverHeight: Int) {
+        if (com.limelight.spatial.SpatialPlatform.isSpatialWindow(activity)) return
         if (lastRotation != -1 || !connected) return
         val conn = connection ?: return
 
@@ -133,6 +139,7 @@ class OrientationManager(
      * - rotableScreen=false：重新设置用户配置的方向（不受服务端影响）
      */
     fun onServerResolutionChanged(isLandscape: Boolean) {
+        if (com.limelight.spatial.SpatialPlatform.isSpatialWindow(activity)) return
         if (rotableScreen) {
             handler.removeCallbacksAndMessages(null)
             isServerInitiatedRotation = true

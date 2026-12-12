@@ -28,6 +28,7 @@ class LimelightApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.limelight.spatial.SpatialPlatform.initialize(this)
         AppTheme.applyStoredAppTheme(this)
         initializeFirebaseSafely()
         CrashReporter.install(this)

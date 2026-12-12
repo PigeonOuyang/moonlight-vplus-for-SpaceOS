@@ -25,6 +25,12 @@ class LocalCursorRenderer(
         postPosition()
     }
 
+    fun setCursorPosition(x: Float, y: Float) {
+        cursorX = x.coerceIn(0f, (viewWidth - 1).toFloat())
+        cursorY = y.coerceIn(0f, (viewHeight - 1).toFloat())
+        postPosition()
+    }
+
     fun setViewDimensions(width: Int, height: Int) {
         val newWidth = maxOf(1, width)
         val newHeight = maxOf(1, height)

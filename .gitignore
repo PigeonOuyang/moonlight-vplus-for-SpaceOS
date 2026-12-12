@@ -6,6 +6,8 @@ output.json
 output-metadata.json
 out/
 output/
+.deps/
+.pico-template/
 
 # files for the dex VM
 *.dex

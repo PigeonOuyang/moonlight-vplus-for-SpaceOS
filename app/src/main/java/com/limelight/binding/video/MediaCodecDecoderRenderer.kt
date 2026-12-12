@@ -205,7 +205,7 @@ class MediaCodecDecoderRenderer(
     @Volatile
     private var initialHeight = 0
     private var videoFormat = 0
-    private var renderTarget: SurfaceHolder? = null
+    @Volatile private var renderTarget: Surface? = null
     private val pyrowaveDecoder = PyrowaveDecoderSession(
         gpuNative = FramegenPyrowaveNativeApi,
         onFatalFailure = { reason -> failPyrowaveSession(reason) },
@@ -483,7 +483,7 @@ class MediaCodecDecoderRenderer(
     }
 
     override fun canInitializePyrowave(width: Int, height: Int, hdrMode: Int, fullRange: Boolean): Boolean {
-        val surface = renderTarget?.surface
+        val surface = renderTarget
         return surface != null && surface.isValid &&
             isPyrowaveSupported(width, height, hdrMode) &&
             pyrowaveDecoder.canCreate(width, height, hdrMode, fullRange,
@@ -512,8 +512,17 @@ class MediaCodecDecoderRenderer(
     }
 
     override fun setRenderTarget(renderTarget: SurfaceHolder?) {
-        this.renderTarget = renderTarget
-        pyrowaveDecoder.setSurface(renderTarget?.surface)
+        // A SurfaceHolder can retain the same Java Surface while replacing its
+        // native window. Preserve the Android path's per-callback attachment.
+        this.renderTarget = renderTarget?.surface
+        pyrowaveDecoder.setSurface(this.renderTarget)
+    }
+
+    /** Also accepts decoder surfaces owned by a Spatial VideoComponent. */
+    fun setOutputSurface(surface: Surface?) {
+        if (renderTarget === surface) return
+        renderTarget = surface
+        pyrowaveDecoder.setSurface(surface)
     }
 
     private fun destroyPyrowaveDecoder() {
@@ -803,7 +812,7 @@ class MediaCodecDecoderRenderer(
         if (!stableOutputFormatTracker.record(format)) return
 
         LimeLog.info("Output format changed ($source): $format")
-        renderTarget?.surface?.let {
+        renderTarget?.let {
             reapplyHdrDataSpaceIfChanged(it, "$source format change")
         }
     }
@@ -1127,7 +1136,7 @@ class MediaCodecDecoderRenderer(
         // stream stop). Fail with the exception type every configureAndStartDecoder caller
         // already treats as an invalid surface instead of crashing on a null dereference.
         fun directOutputSurface(): Surface =
-            renderTarget?.surface
+            renderTarget
                 ?: throw IllegalArgumentException("Render target was released before decoder configuration")
         val outSurface = if (framegenOutputSwitchPending) {
             LimeLog.info(

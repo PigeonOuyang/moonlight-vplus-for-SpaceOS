@@ -156,6 +156,10 @@ class RelativeTouchContext(
         }
     }
 
+    fun setLocalCursorPosition(x: Float, y: Float) {
+        localCursorRenderer?.setCursorPosition(x, y)
+    }
+
     /**
      * 销毁本地光标渲染器
      */

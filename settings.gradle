@@ -16,6 +16,10 @@ dependencyResolutionManagement {
         google()
         mavenCentral()
         maven { url 'https://jitpack.io' }
+        maven {
+            url 'https://artifact.bytedance.com/repository/Volcengine'
+            content { includeGroupByRegex 'com\\.pico\\..*' }
+        }
     }
 }
 
@@ -47,4 +51,5 @@ include ':framegen'
 include ':pyrowave-runtime'
 include ':usbip-backend'
 include ':moonlight-haptics-android'
-project(':moonlight-haptics-android').projectDir = audioHapticsAndroidDir
+// Resolve Windows 8.3 aliases before AGP compares CMake's canonical output paths.
+project(':moonlight-haptics-android').projectDir = audioHapticsAndroidDir.canonicalFile

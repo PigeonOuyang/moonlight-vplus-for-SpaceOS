@@ -178,9 +178,53 @@ class TouchInputHandler(private val game: Game) {
     private var screenDs5ClickReleaseCallback: Runnable? = null
     // ---- 公共入口 ----
 
+    /**
+     * SpaceOS eye/hand and controller rays carry absolute hover coordinates,
+     * including finger events which the Android touch path otherwise consumes.
+     * Keep pen, joystick and captured relative mouse input on their own paths.
+     * Called only by the Spatial stream; hover never presses a host button.
+     */
+    fun handleSpatialHover(view: View?, event: MotionEvent): Boolean {
+        if (!game.grabbedInput || event.pointerCount != 1 || eventHasStylusTool(event)) return false
+        if (event.actionMasked != MotionEvent.ACTION_HOVER_ENTER &&
+            event.actionMasked != MotionEvent.ACTION_HOVER_MOVE &&
+            event.actionMasked != MotionEvent.ACTION_HOVER_EXIT) return false
+        if (event.source and InputDevice.SOURCE_CLASS_POINTER == 0 ||
+            event.source and InputDevice.SOURCE_CLASS_JOYSTICK != 0 ||
+            event.source == InputDevice.SOURCE_MOUSE_RELATIVE ||
+            game.inputCaptureProvider.eventHasRelativeMouseAxes(event)) return false
+        if (event.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE &&
+            game.inputCaptureProvider.isCapturingActive()) return false
+        if (event.actionMasked == MotionEvent.ACTION_HOVER_EXIT) {
+            game.cursorServiceManager.hideTouchCursor()
+            return true
+        }
+        val stream = game.activeStreamView ?: return false
+        if (stream.width <= 0 || stream.height <= 0) return false
+        val position = getStreamViewRelativeNormalizedXY(view, event, 0)
+        val x = position[0] * (stream.width - 1)
+        val y = position[1] * (stream.height - 1)
+        game.conn?.sendMousePosition(
+            x.toInt().toShort(), y.toInt().toShort(),
+            stream.width.toShort(), stream.height.toShort(),
+        )
+        game.cursorServiceManager.showSpatialHoverCursorAt(x, y)
+        return true
+    }
+
     @RequiresApi(Build.VERSION_CODES.O)
-    fun handleMotionEvent(view: View?, event: MotionEvent): Boolean {
+    fun handleMotionEvent(
+        view: View?,
+        event: MotionEvent,
+        streamCoordinatesAreLocal: Boolean = false,
+    ): Boolean {
         if (!game.grabbedInput) return false
+
+        fun fingerCoordinates(x: Float, y: Float): FloatArray =
+            // Android already inversely transforms events delivered to StreamView.
+            // The original background input path still needs parent-to-stream mapping.
+            if (streamCoordinatesAreLocal) floatArrayOf(x, y)
+            else getNormalizedCoordinates(game.streamView, x, y)
 
         val eventSource = event.source
         val hasStylusTool = eventHasStylusTool(event)
@@ -609,7 +653,7 @@ class TouchInputHandler(private val game: Game) {
                 when (event.actionMasked) {
                     MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_DOWN -> {
                         if (event.actionMasked == MotionEvent.ACTION_DOWN) multiFingerDownTime = 0
-                        val coords = getNormalizedCoordinates(game.streamView, event.getX(actionIndex), event.getY(actionIndex))
+                        val coords = fingerCoordinates(event.getX(actionIndex), event.getY(actionIndex))
                         for (tc in touchContextMap) tc?.setPointerCount(event.pointerCount)
 
                         if (event.pointerCount == 2 && game.prefConfig.touchscreenTrackpad) {
@@ -625,7 +669,7 @@ class TouchInputHandler(private val game: Game) {
                         }
                     }
                     MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP -> {
-                        val coords = getNormalizedCoordinates(game.streamView, event.getX(actionIndex), event.getY(actionIndex))
+                        val coords = fingerCoordinates(event.getX(actionIndex), event.getY(actionIndex))
 
                         if (multiFingerDownTime == 0L && event.pointerCount == 2 && !twoFingerMoved && game.prefConfig.touchscreenTrackpad) {
                             if (event.eventTime - twoFingerDownTime < TWO_FINGER_TAP_THRESHOLD) {
@@ -687,7 +731,7 @@ class TouchInputHandler(private val game: Game) {
 
                         for (tc in touchContextMap) tc?.setPointerCount(event.pointerCount - 1)
                         if (actionIndex == 0 && event.pointerCount > 1 && !context.isCancelled()) {
-                            val secondCoords = getNormalizedCoordinates(game.streamView, event.getX(1), event.getY(1))
+                            val secondCoords = fingerCoordinates(event.getX(1), event.getY(1))
                             context.touchDownEvent(secondCoords[0].toInt(), secondCoords[1].toInt(), event.eventTime, false)
                         }
                     }
@@ -702,19 +746,19 @@ class TouchInputHandler(private val game: Game) {
                         for (i in 0 until event.historySize) {
                             for (tc in touchContextMap) {
                                 if (tc != null && tc.getActionIndex() < event.pointerCount) {
-                                    val hc = getNormalizedCoordinates(game.streamView, event.getHistoricalX(tc.getActionIndex(), i), event.getHistoricalY(tc.getActionIndex(), i))
+                                    val hc = fingerCoordinates(event.getHistoricalX(tc.getActionIndex(), i), event.getHistoricalY(tc.getActionIndex(), i))
                                     tc.touchMoveEvent(hc[0].toInt(), hc[1].toInt(), event.getHistoricalEventTime(i))
                                 }
                             }
                         }
                         for (tc in touchContextMap) {
                             if (tc != null && tc.getActionIndex() < event.pointerCount) {
-                                val cc = getNormalizedCoordinates(game.streamView, event.getX(tc.getActionIndex()), event.getY(tc.getActionIndex()))
+                                val cc = fingerCoordinates(event.getX(tc.getActionIndex()), event.getY(tc.getActionIndex()))
                                 tc.touchMoveEvent(cc[0].toInt(), cc[1].toInt(), event.eventTime)
                             }
                         }
                         if (event.pointerCount == 1) {
-                            showTouchCursorForFinger(event, 0, getNormalizedCoordinates(game.streamView, event.getX(0), event.getY(0)))
+                            showTouchCursorForFinger(event, 0, fingerCoordinates(event.getX(0), event.getY(0)))
                         }
                     }
                     MotionEvent.ACTION_CANCEL -> {
