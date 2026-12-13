@@ -37,12 +37,15 @@ jobs:
           audio-sdk-ref: ${{ env.AUDIO_HAPTICS_SDK_REF }}
           cache-scope: spaceos-build
 
-      - name: 运行串流会话、坐标映射与解码会话单测
+      - name: 运行串流会话、坐标映射与性能面板单测
         run: >-
           ./gradlew :app:testSpatialDebugUnitTest
           --tests '*StreamSessionCoordinatorTest'
           --tests '*StreamPositionMappingTest'
           --tests '*PyrowaveDecoderSessionTest'
+          --tests 'com.limelight.perfhud.*'
+          --tests '*PerfOverlayGestureControllerTest'
+          --tests '*PerformanceLayerPlacementTest'
           --stacktrace
 
       - name: 编译普通 Android 变体
@@ -99,10 +102,10 @@ jobs:
         shell: bash
         run: |
           cat >> "$GITHUB_STEP_SUMMARY" <<'SUMMARY'
-          ### SpaceOS 首版检查
+          ### SpaceOS 性能面板检查
 
-          - 已运行串流会话、坐标映射与解码会话单测。
+          - 已运行串流会话、坐标映射、解码会话、性能模型、手势、吸附与空间面板几何单测。
           - 已编译普通 Android 变体，检查共享代码兼容性。
-          - 已构建并校验 SpaceOS 应用和设备测试 APK。
-          - GitHub 托管 runner 不运行 PICO 模拟器；窗口、输入和真实串流验证须在 PICO 环境另行执行。
+          - 已构建并校验 SpaceOS 应用和设备测试 APK，包含性能面板、抖动图表、窗口生命周期与电池布局回归。
+          - GitHub 托管 runner 不运行 PICO 模拟器；设备回归、眼手跨空间拖放和真实串流验证须在 PICO 环境另行执行。
           SUMMARY
