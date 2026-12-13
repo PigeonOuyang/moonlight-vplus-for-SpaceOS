@@ -113,7 +113,10 @@ class PerfHudView @JvmOverloads constructor(
         if (recordHistory && snapshot.renderedFps > 0f) fpsHistory.add(snapshot.renderedFps)
         // 每秒刷新一次：尺寸不变时只重绘，避免整个串流界面跟着重新布局
         if (width > 0 && height > 0) {
-            render(null, if (hudLayout == PerfHudLayout.PANEL) lastMaxW else width.toFloat())
+            // Wrap-content bars may grow when battery/clock/other values get longer.
+            // Their current tight width is not the parent's available layout width.
+            render(null, if (hudLayout == PerfHudLayout.PANEL || hudLayout == PerfHudLayout.BAR)
+                lastMaxW else width.toFloat())
             val sameWidth = hudLayout == PerfHudLayout.DOCK ||
                 (hudLayout == PerfHudLayout.PANEL && lastWidthMode == MeasureSpec.EXACTLY) ||
                 ceil(contentW).toInt() == width
@@ -147,6 +150,14 @@ class PerfHudView @JvmOverloads constructor(
 
     /** 顶栏贴着屏幕上沿时只圆下面两个角，背景向下渐淡。 */
     var stickTop: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidate()
+        }
+
+    /** Spatial panels keep all corners rounded while retaining the original sticky gradient. */
+    var preserveRoundedCorners: Boolean = false
         set(value) {
             if (field == value) return
             field = value
@@ -276,7 +287,7 @@ class PerfHudView @JvmOverloads constructor(
         if (stickTop && hudLayout == PerfHudLayout.BAR) {
             fillPaint.shader = stickGradient()
             // 上沿超出画布一个圆角高度，只露出下面两个圆角
-            rect.top = -radius
+            if (!preserveRoundedCorners) rect.top = -radius
             c.drawRoundRect(rect, radius, radius, fillPaint)
             fillPaint.shader = null
             strokePaint.color = HAIRLINE
@@ -364,7 +375,7 @@ class PerfHudView @JvmOverloads constructor(
         val valueH = lineHeight(valuePaint)
         val rowH = labelH + valueH
         val rowGap = em * 0.3f
-        val limit = max(maxW - padX, padX + em * 4)
+        val limit = max(maxW, padX * 2 + em * 4)
 
         var top = padTop
         var x = drawMoonBadge(c, padX, top, top + rowH)
@@ -375,7 +386,9 @@ class PerfHudView @JvmOverloads constructor(
         for (g in groups) {
             val w = groupWidth(g)
             val spacing = if (first) em * 0.6f else gap
-            if (x + spacing + w > limit && !first) {
+            // Use the same integer-pixel width as onMeasure, including right padding.
+            // Subtracting padding from a rounded tight width can otherwise change rows.
+            if (ceil(x + spacing + w + padX) > limit && !first) {
                 x = padX
                 top += rowH + rowGap
                 rowHitStart = hits.size

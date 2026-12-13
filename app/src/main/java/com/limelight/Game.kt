@@ -2265,6 +2265,7 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
     override fun onPause() {
         if (::controllerMouseHud.isInitialized) controllerMouseHud.clear()
         performanceOverlayManager?.cancelOverlayInteraction()
+        jitterMonitorManager?.cancelInteraction()
         if (::prefConfig.isInitialized && prefConfig.screenDs5Touchpad &&
             ::touchInputHandler.isInitialized && ::controllerHandler.isInitialized
         ) {
@@ -4030,6 +4031,7 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         existingMenu?.dismiss()
         activeGameMenu = null
         performanceOverlayManager?.cancelOverlayInteraction()
+        jitterMonitorManager?.cancelInteraction()
 
         val menu = GameMenu(this, app, conn!!, device) { dismissedMenu ->
             if (activeGameMenu === dismissedMenu) {

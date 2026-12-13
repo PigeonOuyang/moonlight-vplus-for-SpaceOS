@@ -6,6 +6,16 @@
 -keep class com.limelight.spatial.SpatialPresentation { *; }
 -keep class com.limelight.spatial.SpatialPresentation$Entry { *; }
 -keep class com.limelight.spatial.NativeSpatialWindows { *; }
+-keep class com.limelight.spatial.SpatialPerformanceOverlay { *; }
+-keep class com.limelight.spatial.SpatialPerformanceOverlay$* { *; }
+-keep class com.limelight.spatial.PerformanceWindowActivity { *; }
+-keep class com.limelight.spatial.JitterWindowActivity { *; }
+-keep class com.limelight.spatial.PerformanceLayerPlacement { *; }
+-keep class com.limelight.spatial.PerformanceLayerPlacement$* { *; }
+-keep class com.limelight.spatial.PerformanceNativeDrag { *; }
+-keep class com.limelight.PerformanceOverlayManager { *; }
+-keep class com.limelight.preferences.PreferenceConfiguration$PerfOverlayPosition { *; }
+-keep class com.limelight.preferences.PreferenceConfiguration$PerfOverlayOrientation { *; }
 -keep class com.limelight.spatial.SpatialBrowseBackdrop { *; }
 -keep class com.limelight.spatial.SpatialBrowseBackdrop$* { *; }
 # Background-source regressions exercise the upstream model across APKs.

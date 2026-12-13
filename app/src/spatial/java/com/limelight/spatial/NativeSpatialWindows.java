@@ -1,6 +1,7 @@
 package com.limelight.spatial;
 
 import android.app.Activity;
+import android.content.Context;
 import android.view.WindowManager;
 import com.pico.spatial.ui.foundation.window.SpatialWindowKt;
 import com.pico.spatial.ui.foundation.window.SpatialWindowProperties;
@@ -24,6 +25,93 @@ import java.util.EnumSet;
  */
 public final class NativeSpatialWindows {
     private NativeSpatialWindows() {}
+
+    private static final class AugmentConstructor {
+        static final java.lang.reflect.Constructor<AugmentProperties> INSTANCE = create();
+        private static java.lang.reflect.Constructor<AugmentProperties> create() {
+            try {
+                java.lang.reflect.Constructor<AugmentProperties> constructor =
+                        AugmentProperties.class.getDeclaredConstructor(NormalizedPoint3D.class,
+                                long.class, IntOffset3D.class, Rotation3D.class, java.util.Set.class);
+                constructor.setAccessible(true);
+                return constructor;
+            } catch (ReflectiveOperationException error) {
+                throw new IllegalStateException("Unable to resolve SDK augment constructor", error);
+            }
+        }
+    }
+
+    /** Non-modal XML HUD. Free mode deliberately has no augment anchor or follow properties. */
+    public static void applyPerformance(WindowManager.LayoutParams params, boolean attached, int x, int y) {
+        applyPerformance(params, attached, x, y, 0);
+    }
+
+    public static void applyPerformance(WindowManager.LayoutParams params, boolean attached, int x, int y, int depth) {
+        int originalType = params.type;
+        AugmentProperties augment = null;
+        if (attached) {
+            try {
+                augment = AugmentConstructor.INSTANCE.newInstance(new NormalizedPoint3D(0f, 0f, 0f),
+                        AugmentsKt.AugmentContentAlignment(0f, 0f), new IntOffset3D(x, y, depth),
+                        new Rotation3D(0f, RotationAxis3D.Companion.getZ(), new NormalizedPoint3D(0f, 0f, 0f)),
+                        EnumSet.allOf(ViewPoint.class));
+            } catch (ReflectiveOperationException error) {
+                throw new IllegalStateException("Unable to create performance augment", error);
+            }
+        }
+        SpatialWindowKt.applySpatialProperties(params, new SpatialWindowProperties(
+                LayerType.None, SpatialWindowType.None, 0f,
+                SpatialWindowAnimationType.None, Material.None, true, augment,
+                WindowPriority.P1, false, false, false, WindowSizeBehaviors.Adaptive, true, true));
+        params.type = originalType;
+        params.flags &= ~WindowManager.LayoutParams.FLAG_DIM_BEHIND;
+        params.dimAmount = 0f;
+    }
+
+    /** A transparent drag receiver/screen HUD must not extend Game's collision or caption geometry. */
+    public static void applyPerformanceCanvas(WindowManager.LayoutParams params, int x, int y, int depth) {
+        applyPerformance(params, true, x, y, depth);
+        try {
+            Object attributes = spaceAttributes(params);
+            Class<?> concrete = attributes.getClass();
+            concrete.getMethod("setIsViewAttachment", boolean.class).invoke(attributes, true);
+            concrete.getMethod("setIsViewAttachmentDecoupled", boolean.class).invoke(attributes, true);
+            concrete.getMethod("setParentContainerId", int.class).invoke(attributes, 0);
+            concrete.getMethod("setEnableVstColorBg", boolean.class).invoke(attributes, false);
+            java.lang.reflect.Field extension = concrete.getDeclaredField("isExtensionWindow");
+            extension.setAccessible(true);
+            extension.setBoolean(attributes, false);
+            concrete.getMethod("setPositionZ", float.class).invoke(attributes, (float) depth);
+        } catch (ReflectiveOperationException error) {
+            throw new IllegalStateException("Unable to configure performance drag canvas", error);
+        }
+    }
+
+    public static int performanceOwnerId(Activity owner) {
+        try { return containerId(owner); }
+        catch (ReflectiveOperationException | IllegalStateException error) { return -1; }
+    }
+
+    public static int placementContainerId(com.pico.spatial.ui.foundation.dsl.ContainerProxy proxy) {
+        try {
+            return (Integer) proxy.getClass().getMethod("getContainerId$foundation_release").invoke(proxy);
+        } catch (ReflectiveOperationException error) { return -1; }
+    }
+
+    /** XML hosts need the same content boundary that Modifier.windowConstraints supplies. */
+    public static boolean resizePerformanceWindow(Activity owner, int width, int height) {
+        try {
+            int id = containerId(owner);
+            com.pico.spatial.core.container.SpatialContainerManager.setWindowContainerBoundary(
+                    id, com.pico.spatial.core.container.Form.PLANAR,
+                    width, width, height, height, 0, 0);
+            com.pico.spatial.core.container.SpatialContainerManager.resizeWindowContainer(id, width, height);
+            return true;
+        } catch (ReflectiveOperationException | IllegalStateException error) {
+            com.limelight.LimeLog.warning("Performance container is not ready: " + error.getMessage());
+            return false;
+        }
+    }
 
     public static void apply(WindowManager.LayoutParams params, boolean menu, int depth) {
         int originalType = params.type;
@@ -114,4 +202,12 @@ public final class NativeSpatialWindows {
                 .invoke(null, params);
     }
 
+    private static int containerId(Activity owner) throws ReflectiveOperationException {
+        Class<?> managerClass = Class.forName("com.spatial.app.SpatialContainerManager");
+        Object manager = managerClass.getMethod("getInstance").invoke(null);
+        Object container = managerClass.getMethod("getContainerByContext", Context.class).invoke(manager, owner);
+        if (container == null) throw new IllegalStateException("Browse container is not ready");
+        return (Integer) Class.forName("com.spatial.app.BaseAppContainer")
+                .getMethod("getContainerId").invoke(container);
+    }
 }

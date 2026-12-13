@@ -16,6 +16,8 @@ import android.widget.FrameLayout
 import com.limelight.binding.video.JitterMonitor
 import com.limelight.binding.video.JitterMonitorView
 import com.limelight.preferences.PreferenceConfiguration
+import com.limelight.spatial.SpatialPerformanceLayer
+import com.limelight.spatial.SpatialPerformanceOverlay
 
 import kotlin.math.abs
 
@@ -32,8 +34,14 @@ class JitterMonitorManager(
     private var monitorView: JitterMonitorView? = null
     private val handler = Handler(Looper.getMainLooper())
     private var ticking = false
+    private var presentationHidden = false
+    private var spatialLayer: SpatialPerformanceLayer? = null
+    private val activeSpatialLayer get() = spatialLayer?.takeIf { it.isActive }
 
     private var isDragging = false
+    private var pointerDown = false
+    private var dragStartX = 0f
+    private var dragStartY = 0f
     private var dragStartRawX = 0f
     private var dragStartRawY = 0f
     private var dragDeltaX = 0f
@@ -68,7 +76,9 @@ class JitterMonitorManager(
     fun setEnabled(enabled: Boolean) {
         prefConfig.enableJitterMonitor = enabled
         if (!enabled) {
+            cancelInteraction()
             monitorView?.visibility = View.GONE
+            activeSpatialLayer?.setVisible(false)
             stopTicking()
             JitterMonitor.enabled = false
             return
@@ -82,11 +92,14 @@ class JitterMonitorManager(
 
     /** Applies the requested overlay visibility after settings, PiP, or size changes. */
     fun applyVisibility() {
-        val show = prefConfig.enableJitterMonitor
+        presentationHidden = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N &&
+            activity.isInPictureInPictureMode
+        val show = prefConfig.enableJitterMonitor && !presentationHidden
         monitorView?.let {
-            clampViewWithinParent(it)
+            if (activeSpatialLayer == null) clampViewWithinParent(it)
             applyViewVisibility(it)
         }
+        activeSpatialLayer?.setVisible(show)
 
         // Keep polling while enabled; the panel shows an empty state until data arrives.
         if (show && monitorView != null) startTicking() else stopTicking()
@@ -94,14 +107,31 @@ class JitterMonitorManager(
 
     /** Hides immediately for PiP and stops UI polling. */
     fun hideImmediate() {
+        presentationHidden = true
+        cancelInteraction()
         monitorView?.visibility = View.GONE
+        activeSpatialLayer?.setVisible(false)
         stopTicking()
+    }
+
+    /** Release pointer ownership when Game loses focus or closes. */
+    fun cancelInteraction() {
+        activeSpatialLayer?.cancelDrag()
+        monitorView?.let {
+            it.parent?.requestDisallowInterceptTouchEvent(false)
+            it.alpha = 1f
+        }
+        pointerDown = false
+        isDragging = false
     }
 
     /** Tears down the overlay when the stream ends. */
     fun destroy() {
+        cancelInteraction()
         stopTicking()
         JitterMonitor.enabled = false
+        spatialLayer?.close()
+        spatialLayer = null
         monitorView?.let { view ->
             (view.parent as? ViewGroup)?.removeView(view)
         }
@@ -125,7 +155,10 @@ class JitterMonitorManager(
         setupDragging(view)
         root.addView(view)
         monitorView = view
-        view.post { applySavedPosition(view) }
+        spatialLayer = SpatialPerformanceOverlay.attachJitter(activity, view)
+        if (activeSpatialLayer == null) view.post {
+            if (monitorView === view) applySavedPosition(view)
+        }
     }
 
     private fun startTicking() {
@@ -150,7 +183,7 @@ class JitterMonitorManager(
     }
 
     private fun applyViewVisibility(view: JitterMonitorView) {
-        view.visibility = if (prefConfig.enableJitterMonitor) {
+        view.visibility = if (prefConfig.enableJitterMonitor && !presentationHidden) {
             View.VISIBLE
         } else {
             View.GONE
@@ -165,7 +198,20 @@ class JitterMonitorManager(
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> handleDragStart(v, event)
                 MotionEvent.ACTION_MOVE -> handleDragMove(v, event)
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> handleDragEnd(v)
+                MotionEvent.ACTION_UP -> {
+                    if (activeSpatialLayer != null && pointerDown) handleDragMove(v, event)
+                    handleDragEnd(v)
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    if (activeSpatialLayer != null) {
+                        // Native start cancels Android touch dispatch; the drop receiver
+                        // keeps ownership until DROP/ENDED.
+                        if (activeSpatialLayer?.isNativeDragActive != true) cancelInteraction()
+                        pointerDown = false
+                        v.parent?.requestDisallowInterceptTouchEvent(false)
+                        true
+                    } else handleDragEnd(v)
+                }
                 else -> false
             }
         }
@@ -173,8 +219,16 @@ class JitterMonitorManager(
 
     private fun handleDragStart(view: View, event: MotionEvent): Boolean {
         isDragging = false
+        pointerDown = true
         dragStartRawX = event.rawX
         dragStartRawY = event.rawY
+        dragStartX = event.x
+        dragStartY = event.y
+        activeSpatialLayer?.let {
+            it.beginDrag()
+            view.parent?.requestDisallowInterceptTouchEvent(true)
+            return true
+        }
 
         val lp = view.layoutParams as FrameLayout.LayoutParams
         convertGravityToMargins(view, lp)
@@ -185,6 +239,7 @@ class JitterMonitorManager(
     }
 
     private fun handleDragMove(view: View, event: MotionEvent): Boolean {
+        if (!pointerDown) return false
         val movedFarEnough =
             abs(event.rawX - dragStartRawX) > touchSlop ||
                     abs(event.rawY - dragStartRawY) > touchSlop
@@ -192,6 +247,14 @@ class JitterMonitorManager(
             isDragging = true
         }
         if (isDragging) {
+            activeSpatialLayer?.let {
+                if (!it.isNativeDragActive &&
+                    (event.actionMasked == MotionEvent.ACTION_UP || !it.startNativeDrag(dragStartX, dragStartY))) {
+                    it.dragBy(event.rawX - dragStartRawX, event.rawY - dragStartRawY)
+                    view.alpha = DRAG_ALPHA
+                }
+                return true
+            }
             moveViewWithinParent(view, event.rawX - dragDeltaX, event.rawY - dragDeltaY)
             view.alpha = DRAG_ALPHA
         }
@@ -200,6 +263,15 @@ class JitterMonitorManager(
 
     private fun handleDragEnd(view: View): Boolean {
         view.parent?.requestDisallowInterceptTouchEvent(false)
+        pointerDown = false
+        activeSpatialLayer?.let {
+            if (!it.isNativeDragActive) {
+                if (isDragging) it.endDrag() else it.cancelDrag()
+                view.alpha = 1f
+            }
+            isDragging = false
+            return true
+        }
         view.alpha = 1f
         if (isDragging) {
             savePosition(view)

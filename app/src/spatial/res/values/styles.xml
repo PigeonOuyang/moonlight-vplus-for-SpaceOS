@@ -1,4 +1,12 @@
 <resources>
+    <!-- Only the independent HUD host floats; its original XML and theme stay intact. -->
+    <style name="SpatialPerformanceTheme" parent="StreamTheme">
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowBackgroundFallback">@null</item>
+    </style>
     <!-- The framework caches Activity opacity from the manifest launch theme,
          before installSplashScreen switches to AppTheme. Preserve the splash
          artwork and establish transparency at that earlier boundary too. -->

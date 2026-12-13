@@ -49,6 +49,9 @@ import com.limelight.perfhud.PerfHudBackgroundPolicy
 import com.limelight.perfhud.PerfHudDensity
 import com.limelight.perfhud.PerfHudInfoSheets
 import com.limelight.perfhud.PerfOverlayGestures
+import com.limelight.perfhud.PerfOverlaySnapPolicy
+import com.limelight.perfhud.PerfOverlaySnapPolicy.Guide as SnapGuide
+import com.limelight.perfhud.PerfOverlaySnapPolicy.Result as GuidedPosition
 import com.limelight.perfhud.PerfHudLayout
 import com.limelight.perfhud.PerfHudLayoutPolicy
 import com.limelight.perfhud.PerfHudPalette
@@ -62,6 +65,9 @@ import com.limelight.preferences.PerfOverlayDisplayItemsPreference
 import com.limelight.preferences.PreferenceConfiguration
 import com.limelight.ui.CenterAlignedImageSpan
 import com.limelight.ui.StreamView
+import com.limelight.spatial.SpatialPerformanceOverlay
+import com.limelight.spatial.SpatialPerformanceLayer
+import com.limelight.spatial.SpatialPlatform
 import com.limelight.utils.BandwidthMeter
 import com.limelight.utils.MoonPhaseUtils
 import com.limelight.utils.UiHelper
@@ -87,6 +93,9 @@ class PerformanceOverlayManager(
     private var performanceOverlayView: LinearLayout? = null
     private var performanceClockView: TextView? = null
     private lateinit var streamView: StreamView
+    private var spatialLayer: SpatialPerformanceLayer? = null
+    private val activeSpatialLayer: SpatialPerformanceLayer?
+        get() = spatialLayer?.takeIf { it.isActive }
 
     private val uiHandler = Handler(Looper.getMainLooper())
     private val infoSheets by lazy {
@@ -160,8 +169,6 @@ class PerformanceOverlayManager(
     private var hdrStreamActive = false
     private var hdrBackgroundActive = false
 
-    private enum class SnapGuide { START, CENTER, END }
-    private data class GuidedPosition(val margin: Int, val guide: SnapGuide?)
 
     private val bandwidthMeter = BandwidthMeter()
 
@@ -227,7 +234,9 @@ class PerformanceOverlayManager(
     }
 
     val hasCustomPerfOverlayPosition: Boolean
-        get() = overlayPrefs.getBoolean("has_custom_position", false)
+        get() = if (activeSpatialLayer != null)
+            activity.getSharedPreferences("spatial_performance_overlay", Context.MODE_PRIVATE).getBoolean("custom", false)
+        else overlayPrefs.getBoolean("has_custom_position", false)
 
     /**
      * The display mode the overlay was last shown in. The Start wheel hides and shows the overlay
@@ -246,11 +255,16 @@ class PerformanceOverlayManager(
     }
 
     val isPerfOverlayMovable: Boolean
-        get() = performanceOverlayView != null && currentHudLayout != PerfHudLayout.DOCK
+        get() = performanceOverlayView != null && (activeSpatialLayer != null || currentHudLayout != PerfHudLayout.DOCK)
 
     fun resetPerfOverlayPosition() {
         if (!isPerfOverlayMovable) return
         cancelOverlayInteraction()
+        activeSpatialLayer?.let {
+            it.reset()
+            refreshOverlayNow()
+            return
+        }
         ++overlayStyleGeneration
         dragRelativeX = 0.5f
         dragRelativeY = 0.5f
@@ -274,7 +288,7 @@ class PerformanceOverlayManager(
             onHudOverlayResized(v, l, t, r, b, oL, oT, oR, oB)
     }
     private val overlayParentListener = View.OnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
-        if ((r - l != oldR - oldL || b - t != oldB - oldT) && hasRelativePosition()) {
+        if (activeSpatialLayer == null && (r - l != oldR - oldL || b - t != oldB - oldT) && hasRelativePosition()) {
             performanceOverlayView?.let { restoreFloatingPosition(it) }
         }
     }
@@ -326,10 +340,12 @@ class PerformanceOverlayManager(
         streamView = activity.findViewById(R.id.surfaceView)
         hudView = activity.findViewById<PerfHudView>(R.id.perfHud)?.also { it.setStrings(buildHudStrings()) }
         performanceOverlayView?.addOnLayoutChangeListener(hudAnchorListener)
-        (performanceOverlayView?.parent as? View)?.addOnLayoutChangeListener(overlayParentListener)
 
         initializePerformanceItems()
         loadLayoutOrientation()
+        performanceOverlayView?.let { spatialLayer = SpatialPerformanceOverlay.attach(activity, it) }
+        if (activeSpatialLayer == null)
+            (performanceOverlayView?.parent as? View)?.addOnLayoutChangeListener(overlayParentListener)
 
         if (prefConfig.enablePerfOverlay) {
             requestedPerformanceOverlayVisibility = View.VISIBLE
@@ -380,6 +396,7 @@ class PerformanceOverlayManager(
         cancelOverlayInteraction()
         performanceOverlayView?.clearAnimation()
         performanceOverlayView?.visibility = View.GONE
+        activeSpatialLayer?.setVisible(false)
     }
 
     fun applyRequestedVisibility() {
@@ -393,6 +410,7 @@ class PerformanceOverlayManager(
             setupPerformanceOverlayDragging()
         }
         overlay.visibility = requestedPerformanceOverlayVisibility
+        activeSpatialLayer?.setVisible(requestedPerformanceOverlayVisibility == View.VISIBLE)
         if (requestedPerformanceOverlayVisibility == View.VISIBLE) {
             startClockUpdates()
         } else {
@@ -425,6 +443,7 @@ class PerformanceOverlayManager(
             overlay.clearAnimation()
             overlay.visibility = View.VISIBLE
             overlay.alpha = 1.0f
+            activeSpatialLayer?.setVisible(true)
             setupPerformanceOverlayDragging()
             startClockUpdates()
         }
@@ -449,10 +468,13 @@ class PerformanceOverlayManager(
         performanceOverlayView?.setOnTouchListener(null)
         performanceOverlayView?.removeOnLayoutChangeListener(hudAnchorListener)
         (performanceOverlayView?.parent as? View)?.removeOnLayoutChangeListener(overlayParentListener)
+        spatialLayer?.close()
+        spatialLayer = null
     }
 
     fun cancelOverlayInteraction() {
         gestures.cancel()
+        activeSpatialLayer?.cancelDrag()
         overlayTouchActive = false
         hudView?.clearPressed()
         val overlay = performanceOverlayView
@@ -544,12 +566,14 @@ class PerformanceOverlayManager(
 
         startClockUpdates()
         setupPerformanceOverlayDragging()
+        activeSpatialLayer?.setVisible(true)
     }
 
     private fun fadeOutAndHide(overlay: View) {
         stopClockUpdates()
         cancelOverlayInteraction()
         overlay.clearAnimation()
+        activeSpatialLayer?.setVisible(false)
         if (overlayTemporarilyHidden) {
             overlay.visibility = View.GONE
             overlay.alpha = 0f
@@ -715,6 +739,7 @@ class PerformanceOverlayManager(
             hasShownPerfOverlay = true
             startClockUpdates()
             setupPerformanceOverlayDragging()
+            activeSpatialLayer?.setVisible(true)
         }
     }
 
@@ -1049,6 +1074,12 @@ class PerformanceOverlayManager(
 
     @SuppressLint("RtlHardcoded")
     private fun applyFloatingPosition(layoutParams: FrameLayout.LayoutParams, isPortrait: Boolean) {
+        activeSpatialLayer?.let {
+            layoutParams.gravity = Gravity.TOP or Gravity.LEFT
+            layoutParams.setMargins(0, 0, 0, 0)
+            it.refresh(prefConfig.perfOverlayPosition, isEffectiveVerticalLayout())
+            return
+        }
         val prefs = overlayPrefs
         val hasCustomPosition = prefs.getBoolean("has_custom_position", false)
         val hasRelativePosition = hasRelativePosition()
@@ -1101,7 +1132,12 @@ class PerformanceOverlayManager(
         val lp = performanceOverlayView?.layoutParams as? FrameLayout.LayoutParams ?: return
         val vertical = lp.gravity and Gravity.VERTICAL_GRAVITY_MASK
         val atTop = lp.gravity == Gravity.NO_GRAVITY || vertical == Gravity.TOP
-        hud.stickTop = isStickyBar() && atTop && lp.topMargin == 0
+        val spatialAtTop = prefConfig.perfOverlayPosition == PreferenceConfiguration.PerfOverlayPosition.TOP ||
+            prefConfig.perfOverlayPosition == PreferenceConfiguration.PerfOverlayPosition.TOP_LEFT ||
+            prefConfig.perfOverlayPosition == PreferenceConfiguration.PerfOverlayPosition.TOP_RIGHT
+        // Preserve the original sticky gradient, with a complete rounded outline on Spatial.
+        hud.preserveRoundedCorners = SpatialPlatform.isSpatialWindow(activity)
+        hud.stickTop = isStickyBar() && (if (activeSpatialLayer != null) spatialAtTop else atTop && lp.topMargin == 0)
     }
 
     private fun configureDisplayItems() {
@@ -1154,6 +1190,7 @@ class PerformanceOverlayManager(
     }
 
     private fun determineRightSidePosition(): Boolean {
+        activeSpatialLayer?.let { return it.isRightAligned }
         val prefs = overlayPrefs
         val hasCustomPosition = prefs.getBoolean("has_custom_position", false)
 
@@ -1224,6 +1261,7 @@ class PerformanceOverlayManager(
     @SuppressLint("ClickableViewAccessibility")
     private fun setupPerformanceOverlayDragging() {
         val overlay = performanceOverlayView ?: return
+        activeSpatialLayer?.setLocked(prefConfig.perfOverlayLocked)
 
         if (prefConfig.perfOverlayLocked) {
             cancelOverlayInteraction()
@@ -1249,6 +1287,10 @@ class PerformanceOverlayManager(
         isDraggingPerfOverlay = true
         perfOverlayStartX = event.rawX
         perfOverlayStartY = event.rawY
+        activeSpatialLayer?.let {
+            it.beginDrag()
+            return true
+        }
 
         val layoutParams = v.layoutParams as FrameLayout.LayoutParams
         perfOverlayOriginalLayout = FrameLayout.LayoutParams(layoutParams)
@@ -1286,6 +1328,13 @@ class PerformanceOverlayManager(
 
     private fun handleActionMove(v: View, event: MotionEvent): Boolean {
         if (!isDraggingPerfOverlay) return false
+        activeSpatialLayer?.let {
+            if (movedBeyondSlop(event)) perfOverlayMoved = true
+            if (perfOverlayMoved && !it.isNativeDragActive &&
+                (event.actionMasked == MotionEvent.ACTION_UP || !it.startNativeDrag(hudTouchX, hudTouchY)))
+                it.dragBy(event.rawX - perfOverlayStartX, event.rawY - perfOverlayStartY)
+            return true
+        }
 
         val parent = v.parent as View
         val viewWidth = maxOf(if (v.width == 0) 300 else v.width, perfOverlayDragWidth)
@@ -1340,6 +1389,11 @@ class PerformanceOverlayManager(
 
         handleActionMove(v, event)
         isDraggingPerfOverlay = false
+        activeSpatialLayer?.let {
+            if (it.isNativeDragActive) return true
+            if (perfOverlayMoved) it.endDrag() else it.cancelDrag()
+            return true
+        }
         applyDraggingVisualFeedback(v, false)
         hideSnapGuides()
 
@@ -1355,6 +1409,10 @@ class PerformanceOverlayManager(
     private fun cancelOverlayDrag(v: View): Boolean {
         if (!isDraggingPerfOverlay) return false
         isDraggingPerfOverlay = false
+        activeSpatialLayer?.let {
+            it.cancelDrag()
+            return true
+        }
         applyDraggingVisualFeedback(v, false)
         hideSnapGuides()
         restoreOverlayLayout(v)
@@ -1669,25 +1727,7 @@ class PerformanceOverlayManager(
     }
 
     private fun guidedPosition(position: Int, max: Int, startInset: Int, endInset: Int): GuidedPosition {
-        // A full-size overlay cannot select an anchor on this axis.
-        if (max == 0) return GuidedPosition(0, null)
-        var margin = startInset.coerceIn(0, max)
-        var guide = SnapGuide.START
-        val center = max / 2
-        val end = (max - endInset).coerceIn(0, max)
-        if (abs(position - center) < abs(position - margin)) {
-            margin = center
-            guide = SnapGuide.CENTER
-        }
-        if (abs(position - end) < abs(position - margin)) {
-            margin = end
-            guide = SnapGuide.END
-        }
-        return if (abs(position - margin) <= dp(SNAP_GUIDE_DISTANCE_DP)) {
-            GuidedPosition(margin, guide)
-        } else {
-            GuidedPosition(position, null)
-        }
+        return PerfOverlaySnapPolicy.resolve(position, max, startInset, endInset, dp(SNAP_GUIDE_DISTANCE_DP))
     }
 
     private fun updateSnapGuides(
@@ -1780,6 +1820,7 @@ class PerformanceOverlayManager(
     }
 
     private fun restoreFloatingPosition(overlay: View) {
+        if (activeSpatialLayer != null) return
         val relativePosition = hasRelativePosition()
         if (isDraggingPerfOverlay || !overlayPrefs.getBoolean("has_custom_position", false) ||
             (isPortrait() && !relativePosition) || currentHudLayout == PerfHudLayout.DOCK
@@ -1794,12 +1835,7 @@ class PerformanceOverlayManager(
     }
 
     private fun restoredMargin(relative: Float, guide: SnapGuide?, max: Int, startInset: Int, endInset: Int): Int {
-        return when (guide) {
-            SnapGuide.START -> startInset.coerceIn(0, max)
-            SnapGuide.CENTER -> max / 2
-            SnapGuide.END -> (max - endInset).coerceIn(0, max)
-            null -> (relative.coerceIn(0f, 1f) * max).roundToInt().coerceIn(0, max)
-        }
+        return PerfOverlaySnapPolicy.restore(relative, guide, max, startInset, endInset)
     }
 
     private fun savePerformanceOverlayPosition(x: Int, y: Int) {
@@ -1859,6 +1895,7 @@ class PerformanceOverlayManager(
      * ratio and guide state is then expanded with the new style insets and size.
      */
     private fun migrateLegacyPositionForStyleChange() {
+        if (activeSpatialLayer != null) return
         val overlay = performanceOverlayView ?: return
         val parent = overlay.parent as? View ?: return
         if (isDraggingPerfOverlay || currentHudLayout == PerfHudLayout.DOCK ||
@@ -2029,7 +2066,8 @@ class PerformanceOverlayManager(
         val density = prefConfig.perfOverlayStyle
         val portrait = isPortrait()
         val detailed = density == PerfHudDensity.DETAILED
-        val dockTop = if (portrait && density != PerfHudDensity.MINI) computeDockTop(overlay, hud, detailed) else -1
+        val dockTop = if (activeSpatialLayer == null && portrait && density != PerfHudDensity.MINI)
+            computeDockTop(overlay, hud, detailed) else -1
         val layout = PerfHudLayoutPolicy.resolve(
             density,
             portrait,
@@ -2097,6 +2135,7 @@ class PerformanceOverlayManager(
     private fun onHudOverlayResized(
         v: View, l: Int, t: Int, r: Int, b: Int, oldL: Int, oldT: Int, oldR: Int, oldB: Int
     ) {
+        if (activeSpatialLayer != null) return
         if (currentHudLayout == PerfHudLayout.DOCK || isDraggingPerfOverlay) return
         val newW = r - l
         val newH = b - t
@@ -2336,7 +2375,13 @@ class PerformanceOverlayManager(
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
-                cancelOverlayInteraction()
+                // startDragAndDrop cancels touch dispatch. Its drag listener now owns completion.
+                if (activeSpatialLayer?.isNativeDragActive == true) {
+                    gestures.cancel()
+                    overlayTouchActive = false
+                    isDraggingPerfOverlay = false
+                    hudView?.clearPressed()
+                } else cancelOverlayInteraction()
                 return true
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
@@ -2360,6 +2405,7 @@ class PerformanceOverlayManager(
             restoreOverlayLayout(overlay)
         }
         isDraggingPerfOverlay = false
+        activeSpatialLayer?.cancelDrag()
         hideSnapGuides()
         applyDraggingVisualFeedback(overlay, false)
         overlay.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -2424,7 +2470,7 @@ class PerformanceOverlayManager(
     }
 }
 
-private class PerfOverlaySnapGuides(context: Context, color: Int) : View(context) {
+internal class PerfOverlaySnapGuides(context: Context, color: Int) : View(context) {
     private val guidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         this.color = color
         alpha = 210
