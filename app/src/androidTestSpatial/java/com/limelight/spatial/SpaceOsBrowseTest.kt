@@ -102,13 +102,22 @@ class SpaceOsBrowseTest {
         SpatialBrowseBackdrop::class.java.getDeclaredField("rear").apply { isAccessible = true }
             .get(backdrop) as View
 
+    private fun requestedBlur(backdrop: SpatialBrowseBackdrop): Int {
+        val controller = SpatialBrowseBackdrop::class.java.getDeclaredField("windowBlur")
+            .apply { isAccessible = true }.get(backdrop)
+        return com.limelight.ui.WindowBackgroundBlurController::class.java.getDeclaredField("appliedRadius")
+            .apply { isAccessible = true }.getInt(controller)
+    }
+
     private fun nativeRearWindow(): String {
         val descriptor = InstrumentationRegistry.getInstrumentation().uiAutomation
             .executeShellCommand("dumpsys window windows")
         val dump = android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor)
             .bufferedReader().use { it.readText() }
+        val ownerUid = InstrumentationRegistry.getInstrumentation().targetContext.applicationInfo.uid
         return Regex("(?ms)^  Window #\\d+ Window\\{[^\\n]* Moonlight shared background\\}:\\r?\\n.*?(?=^  Window #|\\z)")
-            .find(dump)?.value ?: error("Native shared background window is missing")
+            .findAll(dump).map { it.value }.firstOrNull { it.contains("mOwnerUid=$ownerUid") }
+            ?: error("Native shared background window is missing for uid=$ownerUid")
     }
 
     @Test fun sharedRearImagePreservesEachPageTreatmentAndInputOwnership() {
@@ -154,6 +163,7 @@ class SpaceOsBrowseTest {
                 val backdrop = backdrop(activity)
                 val rear = rear(backdrop)
                 assertTrue("Rear image must satisfy the existing image-save readiness guard", backdrop.hasImage())
+                assertEquals("PCView must not blur the background", 0, requestedBlur(backdrop))
                 assertEquals(android.graphics.PixelFormat.TRANSLUCENT, activity.window.attributes.format)
                 assertEquals("Foreground window must not paint a second background",
                     android.graphics.Color.TRANSPARENT,
@@ -180,14 +190,13 @@ class SpaceOsBrowseTest {
                 assertFalse(rear.isClickable)
                 assertFalse(rear.isFocusable)
                 assertNull(activity.findViewById<ImageView>(R.id.pcBackgroundImage).drawable)
-                assertEquals(android.graphics.Color.TRANSPARENT,
-                    (activity.findViewById<ImageView>(R.id.pcBackgroundImage).background as
-                        android.graphics.drawable.ColorDrawable).color)
+                val page = activity.findViewById<ImageView>(R.id.pcBackgroundImage)
+                assertNotNull("Original UI plane must retain the page treatment", page.background)
                 val drawn = android.graphics.Bitmap.createBitmap(rear.width, rear.height, android.graphics.Bitmap.Config.ARGB_8888)
+                rear.invalidate()
                 rear.draw(android.graphics.Canvas(drawn))
-                // Composite the original PC shade once in the rear texture.
-                assertEquals(androidx.core.graphics.ColorUtils.compositeColors(
-                    android.graphics.Color.argb(120, 0, 0, 0), android.graphics.Color.WHITE),
+                assertEquals("Negative Z must contain only the unshaded source",
+                    android.graphics.Color.WHITE,
                     drawn.getPixel(rear.width / 2, rear.height / 2))
                 val ring = (rear.width - activity.window.decorView.width) / 2
                 assertEquals("Page shade must preserve the system's rounded interaction corner",
@@ -206,52 +215,78 @@ class SpaceOsBrowseTest {
                 }
                 drawn.recycle()
                 val decor = activity.window.decorView
-                val foreground = android.graphics.Bitmap.createBitmap(decor.width, decor.height,
+                assertSame("Page treatment must belong to the original Activity plane", decor, page.rootView)
+                val foreground = android.graphics.Bitmap.createBitmap(page.width, page.height,
                     android.graphics.Bitmap.Config.ARGB_8888)
-                decor.draw(android.graphics.Canvas(foreground))
-                val pcAlpha = android.graphics.Color.alpha(foreground.getPixel(decor.width / 2, decor.height - 8))
+                // Isolate the real ImageView; toolbar, guide and system chrome
+                // pixels are unrelated to the page treatment being verified.
+                page.invalidate()
+                page.draw(android.graphics.Canvas(foreground))
+                val pcAlpha = android.graphics.Color.alpha(foreground.getPixel(page.width / 2, page.height / 2))
                 foreground.recycle()
-                assertEquals("PCView must not add a second shade in its foreground texture", 0, pcAlpha)
+                assertEquals("PCView shade must be on the original UI plane", 120, pcAlpha)
                 android.util.Log.i("BackdropEvidence", "foreground alpha=$pcAlpha; outer edges transparent; ring alpha continuous")
                 activity.findViewById<View>(R.id.settingsButton).performClick()
             }
             await(scenario) { it.isSettingsPageVisible() }
             scenario.onActivity { activity ->
-                assertEquals(android.graphics.Color.TRANSPARENT,
-                    (activity.findViewById<ImageView>(R.id.pcBackgroundImage).background as
-                        android.graphics.drawable.ColorDrawable).color)
                 assertNull(activity.findViewById<View>(R.id.settingsBackgroundImage))
-                assertEquals(android.graphics.Color.TRANSPARENT,
+                val overlayColor = androidx.core.content.ContextCompat.getColor(
+                    activity, R.color.settings_background_overlay)
+                assertEquals("Settings overlay must remain in the original UI",
+                    overlayColor,
                     (activity.findViewById<View>(R.id.settingsBackgroundOverlay).background as
                         android.graphics.drawable.ColorDrawable).color)
                 val decor = activity.window.decorView
-                val pixels = android.graphics.Bitmap.createBitmap(decor.width, decor.height,
+                val page = activity.findViewById<ImageView>(R.id.pcBackgroundImage)
+                val overlay = activity.findViewById<View>(R.id.settingsBackgroundOverlay)
+                assertSame(decor, page.rootView)
+                assertSame(decor, overlay.rootView)
+                val pixels = android.graphics.Bitmap.createBitmap(page.width, page.height,
                     android.graphics.Bitmap.Config.ARGB_8888)
-                decor.draw(android.graphics.Canvas(pixels))
-                val settingsAlpha = android.graphics.Color.alpha(pixels.getPixel(decor.width - 4, decor.height / 2))
+                val canvas = android.graphics.Canvas(pixels)
+                page.invalidate()
+                page.draw(canvas)
+                val settingsAlpha = android.graphics.Color.alpha(pixels.getPixel(page.width / 2, page.height / 2))
+                overlay.invalidate()
+                overlay.draw(canvas)
+                val actualTreatment = pixels.getPixel(page.width / 2, page.height / 2)
+                assertEquals("Settings must draw only its original overlay, with no second image",
+                    overlayColor, actualTreatment)
                 pixels.recycle()
                 android.util.Log.i("BackdropEvidence", "settings foreground alpha=$settingsAlpha")
-                assertEquals("Settings must not add a second shade in its foreground texture", 0, settingsAlpha)
+                assertEquals("Settings must not paint a bitmap or PCView shade in the foreground", 0, settingsAlpha)
+                assertTrue("Settings must request native background blur", requestedBlur(backdrop(activity)) > 0)
+                assertNull("Settings must not restore a foreground image drawable", page.drawable)
+                android.util.Log.i("BackdropEvidence", "native blur requested=${requestedBlur(backdrop(activity))}; " +
+                    "system enabled=${activity.windowManager.isCrossWindowBlurEnabled}")
                 val rear = rear(backdrop(activity))
+                assertTrue("Settings must keep the same valid source", backdrop(activity).hasImage())
+                assertSame(bitmap, SpatialBrowseBackdrop::class.java.getDeclaredField("source")
+                    .apply { isAccessible = true }.get(backdrop(activity)))
                 val treated = android.graphics.Bitmap.createBitmap(rear.width, rear.height,
                     android.graphics.Bitmap.Config.ARGB_8888)
+                // A new software target has no retained pixels. Request a full
+                // redraw after the native traversal has consumed dirty flags.
+                rear.invalidate()
                 rear.draw(android.graphics.Canvas(treated))
-                val expected = androidx.core.graphics.ColorUtils.compositeColors(
-                    androidx.core.content.ContextCompat.getColor(activity, R.color.settings_background_overlay),
-                    android.graphics.Color.WHITE)
                 val actual = treated.getPixel(rear.width / 2, rear.height / 2)
-                assertEquals(255, android.graphics.Color.alpha(actual))
-                for (channel in listOf<(Int) -> Int>(android.graphics.Color::red,
-                    android.graphics.Color::green, android.graphics.Color::blue)) {
-                    assertTrue("Settings must retain its original color and alpha treatment",
-                        kotlin.math.abs(channel(actual) - channel(expected)) <= 1)
-                }
+                assertEquals("Settings must not shade or blur the negative Z plane",
+                    android.graphics.Color.WHITE, actual)
                 treated.recycle()
                 assertTrue(activity.handleSettingsPageBack())
-                assertEquals(android.graphics.Color.TRANSPARENT,
-                    (activity.findViewById<ImageView>(R.id.pcBackgroundImage).background as
-                        android.graphics.drawable.ColorDrawable).color)
+                assertEquals("Returning to PCView must clear native blur", 0, requestedBlur(backdrop(activity)))
+                assertSame(page, activity.findViewById<ImageView>(R.id.pcBackgroundImage))
+                val pcPixels = android.graphics.Bitmap.createBitmap(page.width, page.height,
+                    android.graphics.Bitmap.Config.ARGB_8888)
+                page.draw(android.graphics.Canvas(pcPixels))
+                assertEquals(android.graphics.Color.argb(120, 0, 0, 0),
+                    pcPixels.getPixel(page.width / 2, page.height / 2))
+                assertEquals("Page shade must preserve the interaction corner",
+                    0, android.graphics.Color.alpha(pcPixels.getPixel(1, 1)))
+                pcPixels.recycle()
                 backdrop(activity).clear()
+                assertEquals(0, requestedBlur(backdrop(activity)))
                 assertFalse(backdrop(activity).hasImage())
                 assertFalse(rear(backdrop(activity)).isAttachedToWindow)
                 assertSame(originalRootBackground, activity.findViewById<View>(R.id.pcViewRootLayout).background)
@@ -312,6 +347,7 @@ class SpaceOsBrowseTest {
                                 android.graphics.Bitmap.Config.ARGB_8888)
                             try {
                                 reference.draw(android.graphics.Canvas(expected))
+                                rear.invalidate()
                                 rear.draw(android.graphics.Canvas(actual))
                                 for (distance in listOf(ring / 2, ring * 3 / 4)) {
                                     for ((x, y) in listOf(rear.width / 2 to distance,
@@ -332,6 +368,31 @@ class SpaceOsBrowseTest {
                                         }
                                     }
                                 }
+                                activity.openSettingsPage()
+                                val page = activity.findViewById<ImageView>(R.id.pcBackgroundImage)
+                                val foreground = android.graphics.Bitmap.createBitmap(windowWidth, windowHeight,
+                                    android.graphics.Bitmap.Config.ARGB_8888)
+                                try {
+                                    page.invalidate()
+                                    page.draw(android.graphics.Canvas(foreground))
+                                    for ((x, y) in listOf(windowWidth / 3 to windowHeight / 3,
+                                        windowWidth / 2 to windowHeight / 2,
+                                        windowWidth * 2 / 3 to windowHeight * 2 / 3)) {
+                                        val pixel = foreground.getPixel(x, y)
+                                        assertEquals("Resizing settings must not reintroduce an image or PC shade",
+                                            android.graphics.Color.TRANSPARENT, pixel)
+                                    }
+                                    assertNull(page.drawable)
+                                    assertTrue(requestedBlur(backdrop(activity)) > 0)
+                                    val after = android.graphics.Bitmap.createBitmap(rear.width, rear.height,
+                                        android.graphics.Bitmap.Config.ARGB_8888)
+                                    try {
+                                        rear.invalidate()
+                                        rear.draw(android.graphics.Canvas(after))
+                                        assertTrue("Settings must preserve the complete rear image", actual.sameAs(after))
+                                    } finally { after.recycle() }
+                                } finally { foreground.recycle() }
+                                assertTrue(activity.handleSettingsPageBack())
                             } finally {
                                 actual.recycle()
                                 expected.recycle()
@@ -343,6 +404,100 @@ class SpaceOsBrowseTest {
                     source.recycle()
                 }
             }
+        }
+    }
+
+    @Test fun rearSourceStaysSharpThroughLightDarkSettingsAndDetails() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val savedMode = AppTheme.getAppThemeMode(context)
+        val savedAccent = AppTheme.getAccentMode(context)
+        val source = android.graphics.Bitmap.createBitmap(256, 256,
+            android.graphics.Bitmap.Config.ARGB_8888).apply {
+            setPixels(IntArray(256 * 256) { index ->
+                if ((index % 256 / 4 + index / 256 / 4) % 2 == 0)
+                    android.graphics.Color.WHITE else android.graphics.Color.BLACK
+            }, 0, 256, 0, 0, 256, 256)
+        }
+        try {
+            for (mode in listOf(AppTheme.THEME_MODE_LIGHT, AppTheme.THEME_MODE_DARK)) {
+                // PcView attaches a preference-resolved configuration context.
+                // Select each theme before creating that Activity context.
+                instrumentation.runOnMainSync { AppTheme.save(context, mode, savedAccent) }
+                launch().use { scenario ->
+                    var owner: SpatialBrowseBackdrop? = null
+                    var baseline: android.graphics.Bitmap? = null
+                    val night = if (mode == AppTheme.THEME_MODE_DARK)
+                        android.content.res.Configuration.UI_MODE_NIGHT_YES
+                    else android.content.res.Configuration.UI_MODE_NIGHT_NO
+                    scenario.onActivity {
+                        assertEquals(night, it.resources.configuration.uiMode and
+                            android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                        owner = backdrop(it)
+                        assertTrue(owner!!.show(source))
+                    }
+                    await(scenario) { backdrop(it).hasImage() && rear(backdrop(it)).isAttachedToWindow }
+                    fun checkRear(activity: PcView) {
+                        assertSame(owner, backdrop(activity))
+                        val rear = rear(backdrop(activity))
+                        val pixels = android.graphics.Bitmap.createBitmap(rear.width, rear.height,
+                            android.graphics.Bitmap.Config.ARGB_8888)
+                        rear.invalidate()
+                        rear.draw(android.graphics.Canvas(pixels))
+                        if (baseline == null) baseline = pixels
+                        else {
+                            assertTrue("Settings and details must leave the $mode source plane unchanged",
+                                baseline!!.sameAs(pixels))
+                            pixels.recycle()
+                        }
+                    }
+                    try {
+                    scenario.onActivity { checkRear(it); it.openSettingsPage() }
+                    await(scenario) { it.isSettingsPageVisible() && fragment(it).view != null }
+                    scenario.onActivity { activity ->
+                        checkRear(activity)
+                        val overlay = activity.findViewById<View>(R.id.settingsBackgroundOverlay)
+                        assertEquals(androidx.core.content.ContextCompat.getColor(activity,
+                            R.color.settings_background_overlay),
+                            (overlay.background as android.graphics.drawable.ColorDrawable).color)
+                        val page = activity.findViewById<ImageView>(R.id.pcBackgroundImage)
+                        val foreground = android.graphics.Bitmap.createBitmap(page.width, page.height,
+                            android.graphics.Bitmap.Config.ARGB_8888)
+                        page.invalidate()
+                        page.draw(android.graphics.Canvas(foreground))
+                        for (y in page.height / 3 until page.height * 2 / 3 step 17) {
+                            for (x in page.width / 3 until page.width * 2 / 3 step 17) {
+                                assertEquals("Neither theme may paint a second image on the settings plane",
+                                    android.graphics.Color.TRANSPARENT, foreground.getPixel(x, y))
+                            }
+                        }
+                        foreground.recycle()
+                        assertNull(page.drawable)
+                        assertTrue(requestedBlur(backdrop(activity)) > 0)
+                    }
+                    for (key in listOf("settings_picture_layout", "settings_gamepad", "settings_input")) {
+                        scenario.onActivity { fragment(it).openSettingsScreen(key, null) }
+                        await(scenario) { fragment(it).activeSettingsScreenKey == key }
+                        scenario.onActivity {
+                            checkRear(it)
+                            assertTrue(requestedBlur(backdrop(it)) > 0)
+                            assertTrue(it.handleSettingsPageBack())
+                        }
+                    }
+                    scenario.onActivity {
+                        assertTrue(it.handleSettingsPageBack())
+                        assertEquals(0, requestedBlur(backdrop(it)))
+                        checkRear(it)
+                    }
+                    } finally {
+                        scenario.onActivity { backdrop(it).clear() }
+                        baseline?.recycle()
+                    }
+                }
+            }
+        } finally {
+            instrumentation.runOnMainSync { AppTheme.save(context, savedMode, savedAccent) }
+            source.recycle()
         }
     }
 

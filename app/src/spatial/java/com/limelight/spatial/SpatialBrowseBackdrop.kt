@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
 import android.graphics.ComposeShader
 import android.graphics.LinearGradient
 import android.graphics.Matrix
@@ -18,127 +19,96 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.ImageView
-import androidx.core.content.ContextCompat
-import com.bumptech.glide.Glide
-import com.bumptech.glide.request.target.CustomTarget
-import com.bumptech.glide.request.transition.Transition
 import com.limelight.LimeLog
 import com.limelight.R
+import com.limelight.ui.WindowBackgroundBlurController
 import com.pico.spatial.core.platform.SpatialBuild
-import jp.wasabeef.glide.transformations.BlurTransformation
 
-/** One source request and one rear renderer shared by PCView, settings and inline details. */
+/** One rear image shared by PCView, settings and inline details. */
 class SpatialBrowseBackdrop(private val activity: Activity) {
     private val decor get() = activity.window.decorView
     private val ring = (32 * activity.resources.displayMetrics.density).toInt().coerceAtLeast(1)
     private val backOffset = (16 * activity.resources.displayMetrics.density).toInt().coerceAtLeast(1)
     private var image: ImageView? = null
     private var root: View? = null
-    private var rootBackground: Drawable? = null
-    private var windowBackground: Drawable? = null
-    private var windowFormat: Int? = null
-    private var imageBackground: Drawable? = null
-    private var settingsOverlay: View? = null
-    private var settingsOverlayBackground: Drawable? = null
     private var settingsVisible = false
     private var running = true
-    private var generation = 0
     private var source: Bitmap? = null
-    private val targets = mutableListOf<CustomTarget<Bitmap>>()
+    private val windowBlur = WindowBackgroundBlurController(activity) {
+        if (settingsVisible && running) getBackgroundBlurRadius() else 0
+    }
     private val rear = BackdropView()
+    private val pageTreatment = PageTreatmentDrawable()
     private var params: WindowManager.LayoutParams? = null
     private val layoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> syncWindow() }
 
     fun bind(image: ImageView) {
         if (!SpatialBuild.isSpatialPlatform()) return
         NativeSpatialWindows.applyBrowseWindow(activity)
-        root?.background = rootBackground
-        if (this.image !== image) imageBackground = image.background
         this.image = image
         root = activity.findViewById(R.id.pcViewRootLayout)
-        rootBackground = root?.background
-        if (source != null) applyPage()
+        // Page transparency and material must also survive an empty/failed source.
+        applyPage()
+        decor.removeOnLayoutChangeListener(layoutListener)
+        decor.addOnLayoutChangeListener(layoutListener)
     }
 
     fun show(bitmap: Bitmap): Boolean {
         if (!SpatialBuild.isSpatialPlatform()) return false
-        releaseTargets()
+        if (bitmap.isRecycled) return false
+        rear.resetShader()
         source = bitmap
-        val token = ++generation
-        val target = object : CustomTarget<Bitmap>() {
-            override fun onResourceReady(resource: Bitmap, transition: Transition<in Bitmap>?) {
-                if (token != generation) return
-                rear.base = resource
-                applyPage()
-                decor.removeOnLayoutChangeListener(layoutListener)
-                decor.addOnLayoutChangeListener(layoutListener)
-                syncWindow()
-            }
-            override fun onLoadCleared(placeholder: Drawable?) {}
-            override fun onLoadFailed(errorDrawable: Drawable?) {
-                if (token == generation) clear()
-            }
-        }
-        targets += target
-        Glide.with(activity.applicationContext).asBitmap().load(bitmap)
-            .transform(BlurTransformation(2, 3)).into(target)
+        applyPage()
+        decor.removeOnLayoutChangeListener(layoutListener)
+        decor.addOnLayoutChangeListener(layoutListener)
+        syncWindow()
         return true
     }
 
     fun settings(visible: Boolean) {
         settingsVisible = visible
-        if (!visible) restoreSettingsOverlay()
-        if (source != null && rear.base != null) applyPage() else applyFallback()
+        applyPage()
     }
 
-    fun hasImage(): Boolean = source?.isRecycled == false && rear.base?.isRecycled == false
+    fun hasImage(): Boolean = source?.isRecycled == false
+
+    fun getBackgroundBlurRadius(): Int {
+        val bitmap = source?.takeUnless { it.isRecycled }
+        return if (bitmap != null && decor.width > 0 && decor.height > 0) {
+            val scale = maxOf((decor.width + ring * 2).toFloat() / bitmap.width,
+                (decor.height + ring * 2).toFloat() / bitmap.height)
+            Math.round(6 * scale).coerceAtLeast(1)
+        } else Math.round(6 * activity.resources.displayMetrics.density).coerceAtLeast(1)
+    }
 
     private fun applyPage() {
-        // Keep the original ImageView as the upstream long-press/input target,
-        // but render the actual image only once, in the rear augment.
+        if (!SpatialBuild.isSpatialPlatform()) return
+        // The rear attachment always contains only the source image. Keep page
+        // effects on the original UI plane and retain the upstream input target.
         image?.setImageDrawable(null)
-        // SpaceOS composes the activity and rear augment as separate textures.
-        // Blend the original page shade into the image once, so the foreground
-        // needs only transparent gaps and the original controls.
-        image?.setBackgroundColor(Color.TRANSPARENT)
-        if (settingsVisible) {
-            val overlay = activity.findViewById<View>(R.id.settingsBackgroundOverlay)
-            if (settingsOverlay !== overlay) {
-                restoreSettingsOverlay()
-                settingsOverlay = overlay
-                settingsOverlayBackground = overlay?.background
-            }
-            overlay?.setBackgroundColor(Color.TRANSPARENT)
-        }
+        image?.background = pageTreatment
+        pageTreatment.invalidateSelf()
+        // Keep the original settings overlay at Z=0. Window background blur
+        // requests Android to sample behind it; no foreground bitmap is drawn.
         root?.background = null
-        if (windowBackground == null) windowBackground = decor.background
-        if (windowFormat == null) windowFormat = activity.window.attributes.format
         // A null DecorView background leaves its default opacity OPAQUE on
         // this platform: removed controls then survive in the retained buffer.
         // An explicit zero-alpha drawable makes the renderer clear old pixels.
         activity.window.setBackgroundDrawable(
             android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
         activity.window.setFormat(PixelFormat.TRANSLUCENT)
+        windowBlur.update()
         rear.invalidate()
     }
 
-    private fun applyFallback() {
-        settingsOverlay?.background = settingsOverlayBackground
-        image?.background = imageBackground
-        root?.background = if (settingsVisible)
-            android.graphics.drawable.ColorDrawable(ContextCompat.getColor(activity, R.color.settings_page_background))
-        else rootBackground
-    }
-
-    private fun restoreSettingsOverlay() {
-        settingsOverlay?.background = settingsOverlayBackground
-        settingsOverlay = null
-        settingsOverlayBackground = null
-    }
-
     private fun syncWindow() {
-        if (!running || source == null || rear.base == null || !decor.isAttachedToWindow ||
+        if (!running || !decor.isAttachedToWindow ||
             activity.isFinishing || activity.isDestroyed || decor.width <= 0 || decor.height <= 0) return
+        windowBlur.update()
+        if (!hasImage()) {
+            removeRear()
+            return
+        }
         val width = decor.width + ring * 2
         val height = decor.height + ring * 2
         try {
@@ -173,9 +143,14 @@ class SpatialBrowseBackdrop(private val activity: Activity) {
         }
     }
 
-    fun start() { running = true; syncWindow() }
+    fun start() { running = true; applyPage(); windowBlur.start(); syncWindow() }
     fun stop() {
         running = false
+        windowBlur.stop()
+        removeRear()
+    }
+
+    private fun removeRear() {
         if (params != null) {
             try {
                 activity.windowManager.removeViewImmediate(rear)
@@ -187,34 +162,17 @@ class SpatialBrowseBackdrop(private val activity: Activity) {
     }
 
     fun clear() {
-        ++generation
-        stop()
-        running = true
-        decor.removeOnLayoutChangeListener(layoutListener)
-        rear.base = null
-        source = null
-        releaseTargets()
-        applyFallback()
-        restoreSettingsOverlay()
-        windowBackground?.let { activity.window.setBackgroundDrawable(it) }
-        windowBackground = null
-        windowFormat?.let { activity.window.setFormat(it) }
-        windowFormat = null
-    }
-
-    private fun releaseTargets() {
-        // Detach every bitmap reference before Glide may return it to the pool.
-        rear.base = null
+        // Clearing/reloading a bitmap is not a page or window lifecycle event.
+        // Release the image before its owner recycles it, retaining page effects
+        // and the current running state even while no source is available.
+        removeRear()
         rear.resetShader()
-        targets.toList().forEach { Glide.with(activity.applicationContext).clear(it) }
-        targets.clear()
+        source = null
+        applyPage()
     }
 
     private inner class BackdropView : View(activity) {
-        var base: Bitmap? = null
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        private val shade = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val center = RectF()
         private var shaderBitmap: Bitmap? = null
         private var shaderWidth = 0
         private var shaderHeight = 0
@@ -226,39 +184,19 @@ class SpatialBrowseBackdrop(private val activity: Activity) {
         }
 
         override fun onDraw(canvas: Canvas) {
-            // Glide's original PCView chain ends with ColorFilterTransformation,
-            // which replaces its previous bitmap transformation. Preserve that
-            // effective treatment: PC uses source + its black overlay, settings
-            // uses the original blur-only derivative + settings' own overlay.
-            val bitmap = (if (settingsVisible) base else source)?.takeUnless { it.isRecycled } ?: return
+            val bitmap = source?.takeUnless { it.isRecycled } ?: return
             if (bitmap !== shaderBitmap || width != shaderWidth || height != shaderHeight) {
                 updateShader(bitmap)
             }
-            // One continuous image draw: the original client region remains fully
-            // opaque and its decoration fades outwards, without a second blur layer.
+            // Page navigation and theme changes never alter this image plane.
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
-            // Original page treatment, confined to the interactive rectangle.
-            // The expanded ring keeps its source colors and alpha fade.
-            shade.color = if (settingsVisible)
-                ContextCompat.getColor(activity, R.color.settings_background_overlay)
-            else Color.argb(120, 0, 0, 0)
-            val corner = 32 * activity.resources.displayMetrics.density
-            canvas.drawRoundRect(center, corner, corner, shade)
         }
 
         private fun updateShader(bitmap: Bitmap) {
-            center.set(ring.toFloat(), ring.toFloat(), width - ring.toFloat(), height - ring.toFloat())
             // Apply ImageView.CENTER_CROP to the entire rear image bounds.
             // Fitting only the client rectangle leaves the fade ring outside
             // the bitmap, where CLAMP repeats an edge row/column into a streak.
-            val scale = maxOf(width.toFloat() / bitmap.width, height.toFloat() / bitmap.height)
-            val imageShader = BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
-                setLocalMatrix(Matrix().apply {
-                    setScale(scale, scale)
-                    postTranslate(Math.round((width - bitmap.width * scale) * 0.5f).toFloat(),
-                        Math.round((height - bitmap.height * scale) * 0.5f).toFloat())
-                })
-            }
+            val imageShader = centerCropShader(bitmap, width, height)
             val colors = intArrayOf(Color.TRANSPARENT, Color.WHITE, Color.WHITE, Color.TRANSPARENT)
             val horizontal = LinearGradient(0f, 0f, width.toFloat(), 0f, colors,
                 floatArrayOf(0f, ring.toFloat() / width, 1f - ring.toFloat() / width, 1f),
@@ -271,6 +209,40 @@ class SpatialBrowseBackdrop(private val activity: Activity) {
             shaderBitmap = bitmap
             shaderWidth = width
             shaderHeight = height
+        }
+    }
+
+    /** PCView shade at Z=0; settings never paints an image on this plane. */
+    private inner class PageTreatmentDrawable : Drawable() {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private val rectangle = RectF()
+        private var drawableAlpha = 255
+
+        override fun draw(canvas: Canvas) {
+            // PCView's final ColorFilterTransformation replaced its bitmap
+            // blur. Its shade exists independently of bitmap availability;
+            // settings keeps its original translucent tint, including without a photo.
+            paint.color = Color.BLACK
+            paint.alpha = if (settingsVisible) 0 else 120 * drawableAlpha / 255
+            rectangle.set(bounds)
+            val corner = 32 * activity.resources.displayMetrics.density
+            canvas.drawRoundRect(rectangle, corner, corner, paint)
+        }
+
+        override fun setAlpha(alpha: Int) { drawableAlpha = alpha; invalidateSelf() }
+        override fun setColorFilter(filter: ColorFilter?) { paint.colorFilter = filter; invalidateSelf() }
+        @Suppress("DEPRECATION")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    }
+
+    private fun centerCropShader(bitmap: Bitmap, width: Int, height: Int): BitmapShader {
+        val scale = maxOf(width.toFloat() / bitmap.width, height.toFloat() / bitmap.height)
+        return BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+            setLocalMatrix(Matrix().apply {
+                setScale(scale, scale)
+                postTranslate(Math.round((width - bitmap.width * scale) * 0.5f).toFloat(),
+                    Math.round((height - bitmap.height * scale) * 0.5f).toFloat())
+            })
         }
     }
 }

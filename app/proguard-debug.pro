@@ -196,3 +196,6 @@
     private float scaleFactor;
     private boolean userTransformActive;
 }
+
+# Browse instrumentation inspects the target APK's Android blur state after R8.
+-keep class com.limelight.ui.WindowBackgroundBlurController { *; }

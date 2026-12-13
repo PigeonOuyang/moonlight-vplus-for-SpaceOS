@@ -104,5 +104,5 @@ jobs:
           - 已运行串流会话、坐标映射与解码会话单测。
           - 已编译普通 Android 变体，检查共享代码兼容性。
           - 已构建并校验 SpaceOS 应用和设备测试 APK。
-          - GitHub 托管 runner 不运行 PICO 模拟器；窗口、输入和真实串流验证请按 SPATIAL.md 在 PICO 环境执行。
+          - GitHub 托管 runner 不运行 PICO 模拟器；窗口、输入和真实串流验证须在 PICO 环境另行执行。
           SUMMARY

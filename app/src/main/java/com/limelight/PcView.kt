@@ -1058,7 +1058,7 @@ class PcView : PcViewActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
 
         if (target == null) {
             backgroundImageView?.setImageDrawable(
-                when (source) {
+                if (SpatialPresentation.isEnabled(this)) null else when (source) {
                     BackgroundSource.Auto, BackgroundSource.Api -> PixelMapBackgroundDrawable(this)
                     else -> null
                 }

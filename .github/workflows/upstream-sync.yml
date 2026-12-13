@@ -53,6 +53,6 @@ jobs:
             echo '### 上游同步完成'
             echo
             echo "- master：\`$before\` → \`$after\`"
-            echo '- spaceos 保持原样，请按 SPATIAL.md 手动合入并验证。'
+            echo '- spaceos 保持原样，适配分支需另行合入并验证。'
             echo '- 使用 GITHUB_TOKEN 推送，不自动触发 master 的 push 工作流。'
           } >> "$GITHUB_STEP_SUMMARY"
