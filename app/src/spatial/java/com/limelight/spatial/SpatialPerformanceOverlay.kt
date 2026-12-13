@@ -37,6 +37,8 @@ object SpatialPerformanceOverlay {
         val created: Long, val session: String)
     internal val launchPlacements = mutableMapOf<String, LaunchPlacement>()
     internal fun find(key: String?): Layer? = sessions[key]?.get()
+    internal fun controlObstacles(activity: Activity): List<PerformanceLayerPlacement.Bounds> =
+        sessions.values.mapNotNull { it.get()?.controlObstacle(activity) }
     fun attach(activity: Activity, overlay: LinearLayout): SpatialPerformanceLayer? =
         if (activity is Game && SpatialBuild.isSpatialPlatform()) Layer(activity, overlay) else null
     fun attachJitter(activity: Activity, overlay: View): SpatialPerformanceLayer? =
@@ -402,6 +404,7 @@ object SpatialPerformanceOverlay {
                 params = next
                 attached = inAugment
                 lastBounds = windowBounds
+                (activity as? Game)?.refreshSpatialStreamControls()
             } catch (error: RuntimeException) {
                 LimeLog.warning("Spatial performance window unavailable: ${error.message}")
                 close()
@@ -410,6 +413,9 @@ object SpatialPerformanceOverlay {
 
         private var attached = true
         private var lastBounds: PerformanceLayerPlacement.Bounds? = null
+        internal fun controlObstacle(owner: Activity): PerformanceLayerPlacement.Bounds? =
+            lastBounds?.takeIf { activity === owner && visible && !closed && root.parent != null &&
+                floatingWindow == null && it.x < 0 }
         private fun removeWindow() {
             closeFloating()
             removeAugment()
@@ -419,6 +425,7 @@ object SpatialPerformanceOverlay {
             if (params == null) return
             try { activity.windowManager.removeViewImmediate(root) } catch (_: IllegalArgumentException) {}
             params = null
+            (activity as? Game)?.refreshSpatialStreamControls()
         }
 
         private fun openFloating() {

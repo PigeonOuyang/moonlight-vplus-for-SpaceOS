@@ -5,6 +5,7 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.limelight.binding.PlatformBinding
 import com.limelight.gamemenu.GameMenu
 import com.limelight.nvstream.NvConnection
@@ -127,7 +128,13 @@ class SpaceOsInputTest {
             scenario.onActivity { game ->
                 val mode = game.getCurrentBackKeyMenuMode()
                 try {
-                    val button = checkNotNull(game.findViewById<View>(R.id.spatial_stream_menu))
+                    val controls = Game::class.java.getDeclaredField("spatialStreamControls").apply {
+                        isAccessible = true
+                    }.get(game)!!
+                    val root = controls.javaClass.getDeclaredField("root").apply {
+                        isAccessible = true
+                    }.get(controls) as View
+                    val button = checkNotNull(root.findViewById<View>(R.id.spatial_stream_menu))
                     assertTrue(button.isShown)
                     assertTrue(button.isClickable)
                     assertTrue(button.contentDescription.isNotBlank())
@@ -141,12 +148,20 @@ class SpaceOsInputTest {
                         val menu = menuField.get(game) as GameMenu
                         assertTrue("Spatial button did not open the menu in $disabledMode", menu.isShowing())
                         button.performClick()
-                        assertSame("Menu button created a second menu", menu, menuField.get(game))
-                        menu.dismiss()
+                        assertFalse("Active menu button must close the original menu", menu.isShowing())
                     }
                 } finally {
                     game.setcurrentBackKeyMenu(mode)
                 }
+            }
+            // Dialog posts OnDismissListener after dismiss; verify cleanup after it runs.
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity { game ->
+                val menuField = Game::class.java.getDeclaredField("activeGameMenu").apply {
+                    isAccessible = true
+                }
+                assertNull(menuField.get(game))
+                assertFalse(game.isSpatialGameMenuOpen)
             }
         }
     }

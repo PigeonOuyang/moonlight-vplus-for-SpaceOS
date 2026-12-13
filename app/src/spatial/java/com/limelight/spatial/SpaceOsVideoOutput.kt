@@ -80,7 +80,7 @@ internal class SpaceOsVideoOutput(
     private val parent = streamView.parent as FrameLayout
     private var videoView = ComposeView(activity)
     private val viewportLayout by lazy { SpaceOsViewportLayout() }
-    private val menuButton = onOpenMenu?.let { openMenu ->
+    private val menuButton = onOpenMenu?.takeIf { activity !is Game }?.let { openMenu ->
         ImageButton(activity).apply {
             id = R.id.spatial_stream_menu
             contentDescription = activity.getString(R.string.spatial_open_stream_menu)

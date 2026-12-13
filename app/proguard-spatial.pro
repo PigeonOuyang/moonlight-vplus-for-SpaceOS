@@ -2,6 +2,11 @@
 -keep class com.pico.spatial.ui.platform.resize.SpatialContainerUtils { *; }
 # Keep the small platform adapter accessible for Spatial runtime tests.
 -keep class com.limelight.spatial.SpatialPlatform { public *; }
+-keep class com.limelight.spatial.SpatialStreamControlBar { *; }
+-keep class com.limelight.spatial.SpatialStreamControlBar$* { *; }
+# Stream control regressions read the active menu's segments and submenu identity.
+-keep class com.limelight.gamemenu.GameMenuComposeUiState { *; }
+-keep class com.limelight.gamemenu.GameMenuPageLayout { *; }
 # Browse instrumentation reads native window geometry and shared controller state.
 -keep class com.limelight.spatial.SpatialPresentation { *; }
 -keep class com.limelight.spatial.SpatialPresentation$Entry { *; }

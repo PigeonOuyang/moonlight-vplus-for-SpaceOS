@@ -1096,6 +1096,22 @@ class GameMenu(
         }
     }
 
+    /** External controls share Game's state, including the currently open segments. */
+    fun refreshPerformanceState() {
+        if (!isShowing()) return
+        val state = composeUiState ?: return
+        when (state.value.pageLayout) {
+            GameMenuPageLayout.PERF_OVERLAY -> refreshPerformancePage()
+            GameMenuPageLayout.PERF_METRICS -> refreshPerformanceMetricsPage()
+            GameMenuPageLayout.STANDARD -> if (!state.value.isSubmenu) {
+                val options = mutableListOf<MenuOption>()
+                buildNormalMenuOptions(options)
+                state.value = state.value.copy(options = options)
+            }
+            else -> Unit
+        }
+    }
+
     /**
      * 显示"王冠功能"的二级菜单
      */

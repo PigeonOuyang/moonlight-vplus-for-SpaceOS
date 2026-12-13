@@ -373,6 +373,7 @@ dependencies {
     spatialImplementation 'com.pico.spatial.core:core'
     spatialImplementation 'com.pico.spatial.ui:platform'
     spatialImplementation 'com.pico.spatial.ui:foundation'
+    spatialImplementation 'com.pico.spatial.ui:design'
     androidTestSpatialImplementation 'androidx.test:core:1.7.0'
 
     implementation project(':pyrowave-runtime')

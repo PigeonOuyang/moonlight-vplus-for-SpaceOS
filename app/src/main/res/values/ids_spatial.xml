@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <item name="spatial_stream_menu" type="id" />
+    <item name="spatial_stream_performance" type="id" />
+    <item name="spatial_stream_quit" type="id" />
 </resources>

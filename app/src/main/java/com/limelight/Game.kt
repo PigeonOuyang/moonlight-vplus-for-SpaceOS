@@ -276,6 +276,7 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         usbForwarding?.let(action)
     }
     private var activeGameMenu: GameMenu? = null
+    private var spatialStreamControls: com.limelight.spatial.SpatialStreamControls? = null
     private var streamInForeground = false
     private var bitrateCardControllerCache: Pair<NvConnection, BitrateCardController>? = null
     private var crownConfigHasFocus = false
@@ -556,6 +557,7 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
 
         jitterMonitorManager = JitterMonitorManager(this, prefConfig)
         jitterMonitorManager?.initialize()
+        spatialStreamControls = com.limelight.spatial.SpatialStreamControlBar.attach(this)
 
         inputCaptureProvider = InputCaptureManager.getInputCaptureProvider(this, this)
 
@@ -1752,6 +1754,7 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
 
     override fun onResume() {
         super.onResume()
+        spatialStreamControls?.setVisible(true)
         // Extreme Resume can keep the connection alive and skip prepareConnection().
         if (connected) {
             val latest = PreferenceConfiguration.readPreferences(this, currentTargetDisplay)
@@ -1926,6 +1929,7 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         }
         performanceOverlayManager?.applyRequestedVisibility()
         jitterMonitorManager?.applyVisibility()
+        spatialStreamControls?.setVisible(true)
         notificationOverlayManager.setHiding(false)
         micButton?.visibility = if (
             snapshot.microphoneButtonVisible && prefConfig.enableMic
@@ -1976,6 +1980,7 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
     }
 
     private fun enforcePictureInPictureUiState() {
+        spatialStreamControls?.setVisible(false)
         virtualController?.hide()
         controllerManager?.hide()
         micButton?.visibility = View.GONE
@@ -2182,6 +2187,8 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
 
     override fun onDestroy() {
         destroying = true
+        spatialStreamControls?.close()
+        spatialStreamControls = null
         crownInputDialog?.dismiss()
         endStartWheelDisconnect(disconnect = false)
         resolutionSwitchController.cancel()
@@ -2263,6 +2270,7 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
     }
 
     override fun onPause() {
+        spatialStreamControls?.setVisible(false)
         if (::controllerMouseHud.isInitialized) controllerMouseHud.clear()
         performanceOverlayManager?.cancelOverlayInteraction()
         jitterMonitorManager?.cancelInteraction()
@@ -4036,6 +4044,7 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         val menu = GameMenu(this, app, conn!!, device) { dismissedMenu ->
             if (activeGameMenu === dismissedMenu) {
                 activeGameMenu = null
+                spatialStreamControls?.refresh()
                 updateKeyboardInterception()
             }
             if (::controllerHandler.isInitialized) {
@@ -4046,6 +4055,7 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
             device?.onGameMenuDismissed()
         }
         activeGameMenu = menu
+        spatialStreamControls?.refresh()
         updateKeyboardInterception()
         val opened = activeGameMenu?.isShowing() == true
         if (opened) {
@@ -4411,6 +4421,33 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         finish()
     }
 
+    val isSpatialGameMenuOpen: Boolean
+        get() = activeGameMenu?.isShowing() == true
+
+    val canUseSpatialStreamControls: Boolean
+        get() = !destroying && !isFinishing && !isDestroyed && conn != null
+
+    fun refreshSpatialStreamControls() {
+        spatialStreamControls?.refresh()
+    }
+
+    fun toggleSpatialPerformanceOverlay() {
+        if (!canUseSpatialStreamControls) return
+        setPerformanceOverlayMode(if (performanceOverlayMode == PerformanceOverlayMode.HIDDEN)
+            PerformanceOverlayMode.FLOATING else PerformanceOverlayMode.HIDDEN)
+    }
+
+    fun toggleSpatialGameMenu() {
+        if (!canUseSpatialStreamControls || isApplyingDisplaySettings) return
+        if (isSpatialGameMenuOpen) activeGameMenu?.dismiss() else showGameMenuDialog(null)
+        spatialStreamControls?.refresh()
+    }
+
+    fun quitFromSpatialControls() {
+        if (!canUseSpatialStreamControls) return
+        startWheelStreamActions.disconnectAndQuit()
+    }
+
     internal fun disconnectAndQuitHost() {
         val connection = conn
         val direct = LanDirectRuntime.hasLaunchClaim(intent)
@@ -4505,6 +4542,8 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         )
         performanceOverlayManager?.applyOverlayState()
         prefConfig.writePreferences(this)
+        activeGameMenu?.refreshPerformanceState()
+        spatialStreamControls?.refresh()
     }
 
     val perfOverlayStyle: PerfHudDensity
