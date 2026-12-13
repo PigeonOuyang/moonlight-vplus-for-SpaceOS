@@ -94,7 +94,7 @@ class StreamSettingsDisplayChoiceTest {
 
     private fun launchSettings(autoAdjust: Boolean = true) {
         preferences.edit().putBoolean(PreferenceConfiguration.AUTO_ADJUST_BITRATE_PREF_STRING, autoAdjust).commit()
-        scenario = ActivityScenario.launch(StreamSettings::class.java)
+        scenario = launchSettingsScenario()
         InstrumentationRegistry.getInstrumentation().waitForIdleSync()
     }
 
@@ -503,7 +503,7 @@ class StreamSettingsDisplayChoiceTest {
         var x = 0f
         var y = 0f
         requireNotNull(scenario).onActivity { activity ->
-            val list = activity.findViewById<RecyclerView>(androidx.preference.R.id.recycler_view)
+            val list = settingsRecycler(activity)
             val adapter = list.adapter as PreferenceGroupAdapter
             val position = (0 until adapter.itemCount).first { index ->
                 adapter.getItem(index)?.key == PreferenceConfiguration.RESOLUTION_PREF_STRING
@@ -553,15 +553,15 @@ class StreamSettingsDisplayChoiceTest {
         compose.waitUntil(10_000) {
             var ready = false
             requireNotNull(scenario).onActivity { activity ->
-                val list = activity.findViewById<RecyclerView>(androidx.preference.R.id.recycler_view)
-                ready = fragment(activity).activeSettingsScreenKey == null && activity.hasWindowFocus() &&
+                val list = settingsRecycler(activity)
+                ready = fragment(activity).activeSettingsScreenKey == null && list.hasWindowFocus() &&
                     list.isAttachedToWindow && list.isLaidOut && !list.isLayoutRequested
             }
             ready
         }
         var position = RecyclerView.NO_POSITION
         requireNotNull(scenario).onActivity { activity ->
-            val list = activity.findViewById<RecyclerView>(androidx.preference.R.id.recycler_view)
+            val list = settingsRecycler(activity)
             val adapter = list.adapter as PreferenceGroupAdapter
             position = (0 until adapter.itemCount).first { index ->
                 adapter.getItem(index)?.key == PreferenceConfiguration.RESOLUTION_PREF_STRING
@@ -580,14 +580,14 @@ class StreamSettingsDisplayChoiceTest {
         compose.waitUntil(5_000) {
             var laidOut = false
             requireNotNull(scenario).onActivity { activity ->
-                val list = activity.findViewById<RecyclerView>(androidx.preference.R.id.recycler_view)
+                val list = settingsRecycler(activity)
                 laidOut = list.findViewHolderForAdapterPosition(position)?.itemView?.isLaidOut == true
             }
             laidOut
         }
         InstrumentationRegistry.getInstrumentation().waitForIdleSync()
         requireNotNull(scenario).onActivity { activity ->
-            val list = activity.findViewById<RecyclerView>(androidx.preference.R.id.recycler_view)
+            val list = settingsRecycler(activity)
             val row = requireNotNull(list.findViewHolderForAdapterPosition(position)?.itemView)
             assertTrue(row.requestFocusFromTouch())
         }
@@ -598,8 +598,8 @@ class StreamSettingsDisplayChoiceTest {
         compose.waitUntil(5_000) {
             var focusedKey: String? = null
             requireNotNull(scenario).onActivity { activity ->
-                val list = activity.findViewById<RecyclerView>(androidx.preference.R.id.recycler_view)
-                val focusedRow = activity.currentFocus?.let(list::findContainingItemView)
+                val list = settingsRecycler(activity)
+                val focusedRow = list.findFocus()?.let(list::findContainingItemView)
                 val position = focusedRow?.let(list::getChildAdapterPosition) ?: RecyclerView.NO_POSITION
                 if (position != RecyclerView.NO_POSITION) {
                     focusedKey = (list.adapter as PreferenceGroupAdapter).getItem(position)?.key
@@ -610,7 +610,7 @@ class StreamSettingsDisplayChoiceTest {
     }
 
     private fun sendKey(code: Int) {
-        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(code)
+        sendSettingsKey(code)
         compose.waitForIdle()
         InstrumentationRegistry.getInstrumentation().waitForIdleSync()
     }

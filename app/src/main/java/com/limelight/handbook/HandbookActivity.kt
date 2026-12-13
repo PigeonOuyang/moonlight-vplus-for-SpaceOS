@@ -66,7 +66,12 @@ internal class HandbookControllerHatState {
     }
 }
 
-class HandbookActivity : ThemedComponentActivity() {
+class HandbookActivity : com.limelight.preferences.SettingsContentActivity() {
+    override fun createContent(host: com.limelight.preferences.SettingsContentHost) = HandbookContent(host)
+}
+
+class HandbookContent(host: com.limelight.preferences.SettingsContentHost) :
+    com.limelight.preferences.SettingsContentController(host) {
     private val repository by lazy { HandbookRepository(applicationContext) }
 
     private val navigationHistory = mutableListOf<HandbookPageRef>()
@@ -91,7 +96,7 @@ class HandbookActivity : ThemedComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        UiHelper.setLocale(this)
+        UiHelper.setLocale(activity)
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
         val systemBarColor = 0xFF16162A.toInt()

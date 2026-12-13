@@ -52,6 +52,7 @@ class SpinnerDialog private constructor(
 
             synchronized(rundownDialogs) {
                 rundownDialogs.add(this)
+                com.limelight.spatial.SpatialPresentation.prepare(newProgress, activity)
                 newProgress.show()
             }
             // AlertDialog also inflates a hidden message outside the spinner's custom panel.

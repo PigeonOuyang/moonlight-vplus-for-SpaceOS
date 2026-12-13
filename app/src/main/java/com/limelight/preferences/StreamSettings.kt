@@ -81,7 +81,9 @@ import com.bumptech.glide.request.FutureTarget
 import com.bumptech.glide.request.transition.Transition
 import com.bumptech.glide.signature.ObjectKey
 import com.limelight.services.KeyboardAccessibilityEnabler
-import com.limelight.ui.ThemedAppCompatActivity
+import com.limelight.ui.SettingsActivityBase
+import com.limelight.spatial.SpatialPresentation
+import android.widget.FrameLayout
 import com.limelight.ui.UiDismissKeyHandler
 import com.limelight.ui.showAppInfoSheet
 import rikka.shizuku.Shizuku
@@ -137,7 +139,94 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
-class StreamSettings : ThemedAppCompatActivity() {
+open class StreamSettings : SettingsActivityBase() {
+
+    protected open val standaloneSettings: Boolean get() = true
+    private var settingsInitialized = false
+    private var settingsPage: ViewGroup? = null
+    private val hiddenBrowseViews = mutableListOf<Pair<View, Int>>()
+    private var settingsBackCallback: OnBackPressedCallback? = null
+    val isEmbeddedSettingsVisible: Boolean get() = !standaloneSettings && settingsPage != null
+    protected open fun onEmbeddedSettingsClosed() {}
+    protected open fun onEmbeddedSettingsOpened() {}
+    private var savedSettingsState: Bundle? = null
+    private var restoreSettingsPage = false
+    private var dialogLifecycleRegistered = false
+    private var browseTheme: android.content.res.Resources.Theme? = null
+
+    fun refreshEmbeddedSettingsAccent() {
+        if (isEmbeddedSettingsVisible) refreshAccentColors()
+    }
+
+    fun restoreEmbeddedSettingsIfNeeded() {
+        if (restoreSettingsPage) {
+            restoreSettingsPage = false
+            openEmbeddedSettings()
+        }
+    }
+
+    /** Retains the real Activity, background, platform list Fragment and its selection. */
+    fun openEmbeddedSettings(): Boolean {
+        if (standaloneSettings || !SpatialPresentation.isEnabled(this)) return false
+        if (isEmbeddedSettingsVisible) return true
+        val browseRoot = findViewById<ViewGroup>(R.id.pcViewRootLayout) ?: return false
+        for (index in 0 until browseRoot.childCount) {
+            val child = browseRoot.getChildAt(index)
+            if (child.id != R.id.pcBackgroundImage) {
+                hiddenBrowseViews += child to child.visibility
+                child.visibility = View.INVISIBLE
+            }
+        }
+        browseTheme = resources.newTheme().apply { setTo(theme) }
+        AppTheme.applyStyle(this, R.style.PreferenceThemeWithShadow)
+        mountSettingsPage()
+        initializeSettings(savedSettingsState)
+        attachSettingsFragment()
+        onEmbeddedSettingsOpened()
+        return true
+    }
+
+    private fun mountSettingsPage() {
+        val content = findViewById<ViewGroup>(android.R.id.content)
+        settingsPage = layoutInflater.inflate(R.layout.activity_stream_settings, content, false) as ViewGroup
+        // Settings uses the host's shared source and its own original overlay.
+        settingsPage!!.findViewById<View>(R.id.settingsBackgroundImage)?.let {
+            (it.parent as ViewGroup).removeView(it)
+        }
+        settingsPage!!.isClickable = true
+        content.addView(settingsPage, FrameLayout.LayoutParams(-1, -1))
+    }
+
+    private fun closeEmbeddedSettings() {
+        savedSettingsState = Bundle().also(::saveSettingsState)
+        settingsBackCallback?.isEnabled = false
+        (supportFragmentManager.findFragmentById(R.id.preference_container) as? SettingsFragment)?.let {
+            savedSettingsState!!.putBundle("settings.navigation", it.saveNavigationState())
+            hideDetailSettings(it)
+            supportFragmentManager.beginTransaction().remove(it).commitNow()
+        }
+        crownInfoDialog?.dismiss()
+        SpatialPresentation.dismissOwned(this)
+        settingsPage?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        settingsPage = null
+        hiddenBrowseViews.forEach { (view, visibility) -> view.visibility = visibility }
+        hiddenBrowseViews.clear()
+        browseTheme?.let { theme.setTo(it) }
+        browseTheme = null
+        AppTheme.applyTo(this)
+        settingsInitialized = false
+        externalDisplayManager?.cleanup()
+        externalDisplayManager = null
+        onEmbeddedSettingsClosed()
+        findViewById<View>(R.id.settingsButton)?.requestFocus()
+    }
+
+    /** Used by the PCView Back path before its existing exit gate. */
+    fun dispatchEmbeddedSettingsBack(): Boolean {
+        if (!isEmbeddedSettingsVisible) return false
+        handleSettingsBack()
+        return true
+    }
 
     private lateinit var previousPrefs: PreferenceConfiguration
     private var previousDisplayPixelCount = 0
@@ -196,6 +285,15 @@ class StreamSettings : ThemedAppCompatActivity() {
 
     // 状态保存键
     companion object {
+        const val EXTRA_OPEN_EMBEDDED_SETTINGS = "com.limelight.OPEN_EMBEDDED_SETTINGS"
+
+        fun createIntent(context: Context): Intent =
+            if (SpatialPresentation.isEnabled(context)) {
+                Intent(context, PcView::class.java)
+                    .putExtra(EXTRA_OPEN_EMBEDDED_SETTINGS, true)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            } else Intent(context, StreamSettings::class.java)
+
         private const val KEY_SELECTED_CATEGORY = "selected_category_index"
         private const val KEY_SEARCH_QUERY = "settings.search.query"
         private const val KEY_SEARCH_VISIBLE = "settings.search.visible"
@@ -248,6 +346,12 @@ class StreamSettings : ThemedAppCompatActivity() {
         BackgroundSource.invalidateResolvedTarget()
         sendBroadcast(Intent(BackgroundSource.ACTION_REFRESH).setPackage(packageName))
         AppTheme.applyStoredAppTheme(this)
+        if (isEmbeddedSettingsVisible) {
+            closeEmbeddedSettings()
+            savedSettingsState = null
+            openEmbeddedSettings()
+            return
+        }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && languageChanged) {
             // Rebuild the home screen too, matching the existing legacy language-change flow.
             startActivities(arrayOf(
@@ -262,17 +366,55 @@ class StreamSettings : ThemedAppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // 应用带阴影的主题
-        AppTheme.applyStyle(this, R.style.PreferenceThemeWithShadow)
+        if (standaloneSettings) AppTheme.applyStyle(this, R.style.PreferenceThemeWithShadow)
 
         super.onCreate(savedInstanceState)
+        if (standaloneSettings && SpatialPresentation.isEnabled(this)) {
+            // Old explicit settings intents also return to the browse window.
+            startActivity(createIntent(this))
+            finish()
+            return
+        }
+        if (!standaloneSettings) {
+            savedSettingsState = savedInstanceState?.getBundle("settings.embedded.state")
+            restoreSettingsPage = savedInstanceState?.getBoolean("settings.embedded.visible") == true
+            // Restore navigation into the page slot after PCView has inflated, rather
+            // than letting FragmentManager create a view in a container that does not exist yet.
+            (supportFragmentManager.findFragmentById(R.id.preference_container) as? SettingsFragment)?.let {
+                savedSettingsState = (savedSettingsState ?: Bundle()).apply {
+                    putBundle("settings.navigation", it.saveNavigationState())
+                }
+                supportFragmentManager.beginTransaction().remove(it).commitNow()
+            }
+            return
+        }
+        setContentView(R.layout.activity_stream_settings)
+        initializeSettings(savedInstanceState)
+    }
+
+    private fun initializeSettings(savedInstanceState: Bundle?) {
+        settingsInitialized = true
+        if (!dialogLifecycleRegistered) {
+            dialogLifecycleRegistered = true
+            supportFragmentManager.registerFragmentLifecycleCallbacks(
+                object : FragmentManager.FragmentLifecycleCallbacks() {
+                    @Suppress("DEPRECATION")
+                    override fun onFragmentActivityCreated(fm: FragmentManager, fragment: Fragment, state: Bundle?) {
+                        (fragment as? DialogFragment)?.dialog?.let { SpatialPresentation.prepare(it, this@StreamSettings) }
+                    }
+                }, true)
+        }
         // Android 13+ system Back reaches this dispatcher directly when predictive Back
         // is enabled, without calling the deprecated Activity.onBackPressed override.
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+        settingsBackCallback?.remove()
+        settingsBackCallback = object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 handleSettingsBack()
             }
-        })
-        AppTheme.observeAccent(this, this) { refreshAccentColors() }
+        }.also { onBackPressedDispatcher.addCallback(this, it) }
+        if (standaloneSettings) AppTheme.observeAccent(this, this) {
+            if (settingsInitialized) refreshAccentColors()
+        }
         ConfigurationSyncScheduler.runNow(this)
 
         previousPrefs = PreferenceConfiguration.readPreferences(this)
@@ -290,7 +432,6 @@ class StreamSettings : ThemedAppCompatActivity() {
         UiHelper.setLocale(this)
 
         // 设置自定义布局
-        setContentView(R.layout.activity_stream_settings)
         lastNightMode = isNightMode()
 
         // 启用沉浸式顶栏：内容延伸到状态栏/导航栏下方，系统栏完全透明
@@ -327,11 +468,13 @@ class StreamSettings : ThemedAppCompatActivity() {
         }
 
         // 加载背景图片
-        loadBackgroundImage()
-        PreferenceManager.getDefaultSharedPreferences(this).registerOnSharedPreferenceChangeListener(backgroundPrefsListener)
-        ContextCompat.registerReceiver(this, backgroundReceiver,
-            IntentFilter(BackgroundSource.ACTION_REFRESH), ContextCompat.RECEIVER_NOT_EXPORTED)
-        backgroundReceiverRegistered = true
+        if (standaloneSettings) {
+            loadBackgroundImage()
+            PreferenceManager.getDefaultSharedPreferences(this).registerOnSharedPreferenceChangeListener(backgroundPrefsListener)
+            ContextCompat.registerReceiver(this, backgroundReceiver,
+                IntentFilter(BackgroundSource.ACTION_REFRESH), ContextCompat.RECEIVER_NOT_EXPORTED)
+            backgroundReceiverRegistered = true
+        }
 
         // 设置版本号
         setupVersionInfo()
@@ -386,6 +529,7 @@ class StreamSettings : ThemedAppCompatActivity() {
     }
 
     private fun refreshAccentColors() {
+        if (isEmbeddedSettingsVisible) onEmbeddedSettingsOpened()
         categoryAdapter?.notifyDataSetChanged()
         val fragment = supportFragmentManager.findFragmentById(R.id.preference_container) as? SettingsFragment
         fragment?.view?.findViewById<RecyclerView>(androidx.preference.R.id.recycler_view)
@@ -486,7 +630,27 @@ class StreamSettings : ThemedAppCompatActivity() {
      * 横屏分类栏顶部的返回。竖屏用系统返回和抽屉，没有这个按钮。
      */
     private fun setupBackButton() {
-        val backButton = findViewById<ImageView>(R.id.settings_back) ?: return
+        var backButton = findViewById<ImageView>(R.id.settings_back)
+        if (backButton == null && isEmbeddedSettingsVisible) {
+            val root = findViewById<android.widget.RelativeLayout>(R.id.stream_settings) ?: return
+            backButton = ImageView(this).apply {
+                id = R.id.settings_back
+                setImageResource(R.drawable.ic_arrow_back_24)
+                setColorFilter(ContextCompat.getColor(this@StreamSettings, R.color.ui_shell_text_primary))
+                setBackgroundResource(R.drawable.menu_button_background_stylish)
+                scaleType = ImageView.ScaleType.CENTER
+                val padding = dpToPx(10)
+                setPadding(padding, padding, padding, padding)
+                contentDescription = getString(R.string.addpc_back)
+            }
+            root.addView(backButton, android.widget.RelativeLayout.LayoutParams(dpToPx(44), dpToPx(44)).apply {
+                addRule(android.widget.RelativeLayout.ALIGN_PARENT_TOP)
+                addRule(android.widget.RelativeLayout.ALIGN_PARENT_START)
+                topMargin = resources.getDimensionPixelSize(R.dimen.activity_safearea_top)
+                marginStart = dpToPx(14)
+            })
+        }
+        backButton ?: return
         backButton.setOnClickListener { onBackPressedDispatcher.onBackPressed() }
         backButton.isFocusable = true
         backButton.isFocusableInTouchMode = false
@@ -979,27 +1143,61 @@ class StreamSettings : ThemedAppCompatActivity() {
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        if (settingsInitialized) attachSettingsFragment()
+    }
 
+    private fun attachSettingsFragment() {
         // 设置抽屉模式
         updateDrawerMode()
 
         // FragmentManager restores the preference view and an unconfirmed multi-choice
         // draft before this callback. Replacing it here would discard both on rotation.
         if (supportFragmentManager.findFragmentById(R.id.preference_container) !is SettingsFragment) {
-            reloadSettings()
+            val navigation = savedSettingsState?.getBundle("settings.navigation")
+            if (navigation != null) {
+                supportFragmentManager.beginTransaction().replace(R.id.preference_container,
+                    SettingsFragment().apply { arguments = navigation }).commitNow()
+            } else {
+                reloadSettings()
+                supportFragmentManager.executePendingTransactions()
+            }
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             val mode = windowManager.defaultDisplay.mode
             previousDisplayPixelCount = mode.physicalWidth * mode.physicalHeight
+        }
+        savedSettingsState?.getParcelable<Parcelable>("settings.visible.list")?.let { position ->
+            val fragment = supportFragmentManager.findFragmentById(R.id.preference_container) as? SettingsFragment
+            fragment?.view?.findViewById<RecyclerView>(androidx.preference.R.id.recycler_view)?.let { list ->
+                list.post { if (list.isAttachedToWindow) list.layoutManager?.onRestoreInstanceState(position) }
+            }
         }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        if (!settingsInitialized) return
         crownInfoDialog?.dismiss()
 
         val isUsingPortraitDrawerLayout = findViewById<View>(R.id.drawer_layout) is DrawerLayout
         val shouldUsePortraitDrawerLayout = newConfig.orientation != Configuration.ORIENTATION_LANDSCAPE
         if (isUsingPortraitDrawerLayout != shouldUsePortraitDrawerLayout) {
+            if (isEmbeddedSettingsVisible) {
+                val state = Bundle().also(::saveSettingsState)
+                val fragment = supportFragmentManager.findFragmentById(R.id.preference_container) as? SettingsFragment
+                val navigation = fragment?.saveNavigationState()
+                fragment?.let {
+                    hideDetailSettings(it)
+                    supportFragmentManager.beginTransaction().remove(it).commitNow()
+                }
+                SpatialPresentation.dismissOwned(this)
+                settingsPage?.let { (it.parent as ViewGroup).removeView(it) }
+                mountSettingsPage()
+                initializeSettings(state)
+                supportFragmentManager.beginTransaction().replace(R.id.preference_container,
+                    SettingsFragment().apply { arguments = navigation }).commitNow()
+                updateDrawerMode()
+                return
+            }
             recreate()
             return
         }
@@ -1033,7 +1231,7 @@ class StreamSettings : ThemedAppCompatActivity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (handleDrawerKeyEvent(keyCode)) {
+        if (settingsInitialized && handleDrawerKeyEvent(keyCode)) {
             return true
         }
         return super.onKeyDown(keyCode, event)
@@ -1045,6 +1243,8 @@ class StreamSettings : ThemedAppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (!settingsInitialized) return super.dispatchKeyEvent(event)
+        if (isEmbeddedSettingsVisible && UiDismissKeyHandler.handle(event.action, event.keyCode, ::handleSettingsBack)) return true
         val fragment = supportFragmentManager.findFragmentById(R.id.preference_container) as? SettingsFragment
         if (event.action == KeyEvent.ACTION_DOWN) fragment?.recordSettingsHardwareInput()
         if (fragment?.activeSettingsScreenKey != null &&
@@ -1141,6 +1341,19 @@ class StreamSettings : ThemedAppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        if (!standaloneSettings) {
+            outState.putBundle("settings.embedded.state", if (settingsInitialized) Bundle().also(::saveSettingsState) else savedSettingsState)
+            outState.putBoolean("settings.embedded.visible", isEmbeddedSettingsVisible)
+        }
+        if (settingsInitialized) saveSettingsState(outState)
+    }
+
+    private fun saveSettingsState(outState: Bundle) {
+        (supportFragmentManager.findFragmentById(R.id.preference_container) as? SettingsFragment)?.let {
+            outState.putBundle("settings.navigation", it.saveNavigationState())
+            outState.putParcelable("settings.visible.list",
+                it.view?.findViewById<RecyclerView>(androidx.preference.R.id.recycler_view)?.layoutManager?.onSaveInstanceState())
+        }
         // 保存选中的分类索引，用于屏幕旋转后恢复
         outState.putInt(KEY_SELECTED_CATEGORY, selectedCategoryIndex)
         outState.putString(KEY_SEARCH_QUERY, searchInput?.text?.toString())
@@ -1157,14 +1370,17 @@ class StreamSettings : ThemedAppCompatActivity() {
         cancelBackgroundLoad()
         pipwBackgroundLease?.close()
         pipwBackgroundLease = null
-        AboutDialogLauncher.release(this)
-        UpdateManager.cleanup()
+        if (standaloneSettings) {
+            AboutDialogLauncher.release(this)
+            UpdateManager.cleanup()
+        }
         super.onDestroy()
         externalDisplayManager?.cleanup()
         externalDisplayManager = null
     }
 
     private fun handleSettingsBack() {
+        if (SpatialPresentation.dismissTop(this)) return
         if ((supportFragmentManager.findFragmentById(R.id.preference_container) as? SettingsFragment)
                 ?.closeSettingsScreen() == true) return
         // 搜索栏展开时，优先关闭搜索而不是退出
@@ -1183,8 +1399,11 @@ class StreamSettings : ThemedAppCompatActivity() {
             return
         }
 
-        finish()
-        handleLanguageChange()
+        if (isEmbeddedSettingsVisible) closeEmbeddedSettings()
+        else {
+            finish()
+            handleLanguageChange()
+        }
     }
 
     /**
@@ -1217,6 +1436,9 @@ class StreamSettings : ThemedAppCompatActivity() {
     }
 
     class SettingsFragment : PreferenceFragmentCompat() {
+        override fun startActivity(intent: Intent) {
+            if (!SettingsContentLauncher.open(requireActivity(), intent)) super.startActivity(intent)
+        }
         private companion object {
             private const val SCREEN_COMBINATION_MODE_PREF_KEY = "list_screen_combination_mode"
             private const val BACKGROUND_STREAM_BEHAVIOR_PREF_KEY = "list_background_stream_behavior"
@@ -1307,7 +1529,7 @@ class StreamSettings : ThemedAppCompatActivity() {
 
         override fun onCreate(savedInstanceState: Bundle?) {
             super.onCreate(savedInstanceState)
-            dialogReturnPreferenceKey = savedInstanceState?.getString(DIALOG_RETURN_KEY)
+            dialogReturnPreferenceKey = (savedInstanceState ?: arguments)?.getString(DIALOG_RETURN_KEY)
             parentFragmentManager.registerFragmentLifecycleCallbacks(preferenceDialogCallbacks, false)
         }
 
@@ -1364,6 +1586,7 @@ class StreamSettings : ThemedAppCompatActivity() {
 
         private fun showStyledDialog(dialog: AlertDialog): AlertDialog {
             hideKeyboardBeforeDialog()
+            SpatialPresentation.prepare(dialog, requireContext())
             dialog.show()
             AppDialogStyler.apply(dialog, requireContext())
             return dialog
@@ -1629,14 +1852,17 @@ class StreamSettings : ThemedAppCompatActivity() {
             settingsChoiceDialog?.dismiss()
             hideKeyboardBeforeDialog()
             val hasHardwareInput = { hardwareInput || listView?.isInTouchMode == false }
-            settingsChoiceDialog = build(hasHardwareInput) {
+            val adapter = listView?.adapter as? PreferenceGroupAdapter
+            val position = adapter?.getPreferenceAdapterPosition(preference) ?: RecyclerView.NO_POSITION
+            val anchor = listView?.findViewHolderForAdapterPosition(position)?.itemView
+            settingsChoiceDialog = SpatialPresentation.choice(anchor) { build(hasHardwareInput) {
                 if (generation == settingsChoiceGeneration) {
                     settingsChoiceDialog = null
                     if (restoreOnDismiss() && hasHardwareInput()) {
                         restoreSettingsChoiceFocus(preference, generation)
                     }
                 }
-            }.apply {
+            } }.apply {
                 setOnKeyListener { _, keyCode, event ->
                     // B/Back can dismiss a touch-opened sheet without leaving Android touch mode.
                     // Remember that input explicitly so the original settings row can regain focus.
@@ -1779,11 +2005,12 @@ class StreamSettings : ThemedAppCompatActivity() {
                     setupScrollListener(recyclerView, settingsActivity)
                 }
             }
-            val pendingKey = savedInstanceState?.getString(MULTI_CHOICE_KEY)
+            val restoredChoices = savedInstanceState ?: arguments
+            val pendingKey = restoredChoices?.getString(MULTI_CHOICE_KEY)
             if (pendingKey != null) {
                 val draft = MultiChoiceDraft(pendingKey,
-                    savedInstanceState.getStringArrayList(MULTI_CHOICE_VALUES).orEmpty().toSet(),
-                    savedInstanceState.getBoolean(MULTI_CHOICE_CHANGED))
+                    restoredChoices.getStringArrayList(MULTI_CHOICE_VALUES).orEmpty().toSet(),
+                    restoredChoices.getBoolean(MULTI_CHOICE_CHANGED))
                 listView?.post {
                     if (isAdded && !settingsChoiceViewDestroyed) {
                         findPreference<MultiSelectListPreference>(pendingKey)?.let { showMultiChoiceSheet(it, draft) }
@@ -3142,6 +3369,13 @@ class StreamSettings : ThemedAppCompatActivity() {
             putBoolean(DETAIL_HARDWARE, detailHardwareInput)
             putString(DETAIL_FOCUS, pendingNavigationFocusKey ?: focusedPreferenceKey())
             putString(SEARCH_RETURN_FOCUS, searchReturnPreferenceKey)
+            putString(DIALOG_RETURN_KEY, dialogReturnPreferenceKey)
+            // Same-window orientation changes remount the fragment rather than the Activity.
+            multiChoiceDraft?.let { draft ->
+                putString(MULTI_CHOICE_KEY, draft.key)
+                putStringArrayList(MULTI_CHOICE_VALUES, ArrayList(draft.values))
+                putBoolean(MULTI_CHOICE_CHANGED, draft.changed)
+            }
         }
 
         @SuppressLint("RestrictedApi")
@@ -5081,6 +5315,7 @@ class StreamSettings : ThemedAppCompatActivity() {
         generation == backgroundGeneration && !isDestroyed && !isFinishing
 
     private fun loadBackgroundImage() {
+        if (!standaloneSettings) return
         val generation = cancelBackgroundLoad()
         val imageView = findViewById<ImageView>(R.id.settingsBackgroundImage)
         val orientation = resources.configuration.orientation

@@ -1,0 +1,55 @@
+<resources>
+    <!-- The framework caches Activity opacity from the manifest launch theme,
+         before installSplashScreen switches to AppTheme. Preserve the splash
+         artwork and establish transparency at that earlier boundary too. -->
+    <style name="Theme.App.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/splash_bg</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_saba</item>
+        <item name="postSplashScreenTheme">@style/AppTheme</item>
+        <item name="android:windowIsTranslucent">true</item>
+    </style>
+    <!-- Flavor styles replace the main definitions. Preserve every upstream
+         item and only remove Android's colorBackground fallback over the rear image. -->
+    <style name="AppTheme" parent="AppBaseTheme">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <!-- Alpha must be established before PICO creates the first surface.
+             PCView's original root still provides the no-image fallback. -->
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowTranslucentStatus">false</item>
+        <item name="android:windowTranslucentNavigation">false</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:buttonStyle">@style/AppButtonStyle</item>
+        <item name="android:windowBackgroundFallback">@null</item>
+        <!-- Keep alpha in the native activity surface, not only in decor.draw(). -->
+        <item name="android:windowIsTranslucent">true</item>
+    </style>
+    <style name="SettingsThemeCompat" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@null</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowTranslucentStatus">false</item>
+        <item name="android:windowTranslucentNavigation">false</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:colorAccent">?attr/appAccent</item>
+        <item name="colorAccent">?attr/appAccent</item>
+        <item name="android:colorControlActivated">?attr/appAccent</item>
+        <item name="colorControlActivated">?attr/appAccent</item>
+        <item name="android:colorControlNormal">@color/ui_shell_text_secondary</item>
+        <item name="colorControlNormal">@color/ui_shell_text_secondary</item>
+        <item name="android:colorControlHighlight">?attr/appAccentSoft</item>
+        <item name="colorControlHighlight">?attr/appAccentSoft</item>
+        <item name="android:textColorPrimary">@color/settings_preference_title_text</item>
+        <item name="android:textColorSecondary">@color/settings_preference_summary_text</item>
+        <item name="preferenceTheme">@style/MyPreferenceThemeOverlay</item>
+        <item name="android:buttonStyle">@style/AppButtonStyle</item>
+        <item name="buttonStyle">@style/AppButtonStyle</item>
+        <item name="appAccent">@color/ui_shell_accent</item>
+        <item name="appAccentSoft">@color/ui_shell_accent_soft</item>
+        <item name="appAccentFocus">@color/ui_shell_accent_focus</item>
+        <item name="android:windowBackgroundFallback">@null</item>
+        <item name="android:windowIsTranslucent">true</item>
+    </style>
+</resources>

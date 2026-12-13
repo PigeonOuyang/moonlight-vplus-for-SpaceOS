@@ -55,7 +55,15 @@ internal class AddComputerWorkerGenerationGate {
     fun isCurrent(candidate: Long): Boolean = candidate == generation
 }
 
-class AddComputerManually : ThemedActivity() {
+class AddComputerManually : SettingsContentActivity() {
+    override fun createContent(host: SettingsContentHost) = AddComputerContent(host)
+    internal fun setAddingState(adding: Boolean) = (content as AddComputerContent).setAddingState(adding)
+    companion object {
+        const val EXTRA_ADDED_COMPUTER_UUID = "com.limelight.extra.ADDED_COMPUTER_UUID"
+    }
+}
+
+class AddComputerContent(host: SettingsContentHost) : SettingsContentController(host) {
     companion object {
         const val EXTRA_ADDED_COMPUTER_UUID = "com.limelight.extra.ADDED_COMPUTER_UUID"
         private const val CONNECTING_BUTTON_ALPHA = 0.55f
@@ -156,7 +164,7 @@ class AddComputerManually : ThemedActivity() {
         var isIPv6 = false
         var addedComputerUuid: String? = null
 
-        val dialog = SpinnerDialog.displayDialog(this, resources.getString(R.string.title_add_pc),
+        val dialog = SpinnerDialog.displayDialog(activity, resources.getString(R.string.title_add_pc),
                 resources.getString(R.string.msg_add_pc), false)
 
         try {
@@ -215,16 +223,16 @@ class AddComputerManually : ThemedActivity() {
 
             showAddFailure(generation, dialogText)
         } else {
-            this@AddComputerManually.runOnUiThread {
+            this@AddComputerContent.runOnUiThread {
                 if (!isAddWorkerCurrent(generation) || isDestroyed) return@runOnUiThread
-                Toast.makeText(this@AddComputerManually, resources.getString(R.string.addpc_success), Toast.LENGTH_LONG).show()
+                Toast.makeText(this@AddComputerContent, resources.getString(R.string.addpc_success), Toast.LENGTH_LONG).show()
 
                 if (!isFinishing) {
                     setResult(
                         RESULT_OK,
                         Intent().putExtra(EXTRA_ADDED_COMPUTER_UUID, addedComputerUuid)
                     )
-                    this@AddComputerManually.finish()
+                    this@AddComputerContent.finish()
                 }
             }
         }
@@ -235,7 +243,7 @@ class AddComputerManually : ThemedActivity() {
             if (!isAddWorkerCurrent(generation) || isDestroyed) return@runOnUiThread
             setAddingState(false)
             Dialog.displayDialog(
-                this,
+                activity,
                 resources.getString(R.string.conn_error_title),
                 message,
                 false
@@ -306,7 +314,7 @@ class AddComputerManually : ThemedActivity() {
         super.onStop()
 
         Dialog.closeDialogs()
-        SpinnerDialog.closeDialogs(this)
+        SpinnerDialog.closeDialogs(activity)
     }
 
     override fun onDestroy() {
@@ -323,7 +331,7 @@ class AddComputerManually : ThemedActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        UiHelper.setLocale(this)
+        UiHelper.setLocale(activity)
 
         setContentView(R.layout.activity_add_computer_manually)
         applySystemBarAppearance()
@@ -369,7 +377,7 @@ class AddComputerManually : ThemedActivity() {
 
         serviceBindingRequested = true
         try {
-            bindService(Intent(this@AddComputerManually,
+            bindService(Intent(this@AddComputerContent,
                     ComputerManagerService::class.java), serviceConnection, Service.BIND_AUTO_CREATE)
         } catch (e: RuntimeException) {
             runCatching { unbindService(serviceConnection) }
@@ -398,7 +406,7 @@ class AddComputerManually : ThemedActivity() {
     }
 
     private fun showLongToast(messageResId: Int) {
-        Toast.makeText(this@AddComputerManually, resources.getString(messageResId), Toast.LENGTH_LONG).show()
+        Toast.makeText(this@AddComputerContent, resources.getString(messageResId), Toast.LENGTH_LONG).show()
     }
 
     private fun handleDoneEvent(): Boolean {

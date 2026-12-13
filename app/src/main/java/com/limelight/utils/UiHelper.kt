@@ -232,6 +232,27 @@ object UiHelper {
         }
     }
 
+    fun notifyNewRootView(content: com.limelight.preferences.SettingsContentController) {
+        if (content.window === content.activity.window) {
+            notifyNewRootView(content.activity)
+            return
+        }
+        val root = content.window.decorView
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            content.window.attributes.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            root.setOnApplyWindowInsetsListener { _, insets ->
+                if (insets.tappableElementInsets.bottom != 0) {
+                    content.window.addFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION)
+                } else content.window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION)
+                insets
+            }
+            root.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        }
+    }
+
     fun showDecoderCrashDialog(activity: Activity) {
         val prefs = activity.getSharedPreferences("DecoderTombstone", 0)
         val crashCount = prefs.getInt("CrashCount", 0)

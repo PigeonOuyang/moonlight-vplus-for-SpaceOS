@@ -42,7 +42,11 @@ import java.util.Locale
 import com.limelight.utils.appAccentColor
 
 /** Captures raw Android joystick axes, before deadzone and host Y inversion. */
-class StickCalibrationActivity : ThemedAppCompatActivity() {
+class StickCalibrationActivity : SettingsContentActivity() {
+    override fun createContent(host: SettingsContentHost) = StickCalibrationContent(host)
+}
+
+class StickCalibrationContent(host: SettingsContentHost) : SettingsContentController(host) {
     private lateinit var store: StickCenterStore
     private var coordinates by mutableStateOf("")
     private var canSave by mutableStateOf(false)
@@ -52,7 +56,7 @@ class StickCalibrationActivity : ThemedAppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        UiHelper.setLocale(this)
+        UiHelper.setLocale(activity)
         store = StickCenterStore(this)
         title = getString(R.string.stick_calibration_title)
         WindowCompat.setDecorFitsSystemWindows(window, false)

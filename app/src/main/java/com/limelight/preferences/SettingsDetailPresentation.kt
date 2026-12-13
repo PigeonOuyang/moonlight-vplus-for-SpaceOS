@@ -95,6 +95,8 @@ internal class SettingsDetailPresentation(private val activity: Activity) {
         detail.findViewById<FrameLayout>(R.id.settings_detail_content).addView(container,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         root.visibility = View.GONE
+        // Transparent full-page details stay in the host window. Their original background
+        // and controls need no second native window, Z lift, modal shade or blur.
         content.addView(detail, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         detail.viewTreeObserver.addOnWindowFocusChangeListener(windowFocusListener)
         ViewCompat.requestApplyInsets(detail)

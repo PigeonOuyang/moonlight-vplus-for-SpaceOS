@@ -24,6 +24,7 @@ object AppDialogStyler {
         onDismiss: () -> Unit = dialog::cancel,
         dismissOnBack: Boolean = false
     ) {
+        com.limelight.spatial.SpatialPresentation.prepare(dialog)
         dialog.setOnKeyListener { _, keyCode, event ->
             UiDismissKeyHandler.handle(event.action, keyCode, onDismiss, dismissOnBack)
         }
@@ -47,6 +48,7 @@ object AppDialogStyler {
     }
 
     fun applyChrome(dialog: Dialog, context: Context) {
+        com.limelight.spatial.SpatialPresentation.prepare(dialog, context)
         tintTitle(dialog, context)
         tintButtons(dialog, context)
         clearTextShadows(dialog.window?.decorView)

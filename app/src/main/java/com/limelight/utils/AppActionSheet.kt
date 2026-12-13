@@ -364,6 +364,7 @@ object AppActionSheet {
             }
         }
 
+        com.limelight.spatial.SpatialPresentation.prepare(dialog, contentView.context)
         dialog.show()
         dialog.window?.let { window ->
             window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)

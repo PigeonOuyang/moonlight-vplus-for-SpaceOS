@@ -117,7 +117,12 @@ import java.util.Locale
  *
  * 检测逻辑生成结构化数据，Compose 只负责渲染，方便后续继续统一页面风格。
  */
-class CapabilityDiagnosticActivity : ThemedComponentActivity() {
+class CapabilityDiagnosticActivity : SettingsContentActivity() {
+    override fun createContent(host: SettingsContentHost) = CapabilityDiagnosticContent(host)
+    companion object { const val EXTRA_PYROWAVE_REPORT = "pyrowave_report" }
+}
+
+class CapabilityDiagnosticContent(host: SettingsContentHost) : SettingsContentController(host) {
 
     companion object {
         const val EXTRA_PYROWAVE_REPORT = "pyrowave_report"
@@ -146,7 +151,7 @@ class CapabilityDiagnosticActivity : ThemedComponentActivity() {
             window.navigationBarColor = systemBarColor
         }
 
-        UiHelper.setLocale(this)
+        UiHelper.setLocale(activity)
 
         val pyrowaveReport = intent.getBooleanExtra(EXTRA_PYROWAVE_REPORT, false)
         val title = if (pyrowaveReport) R.string.title_pyrowave_capability_diagnostic

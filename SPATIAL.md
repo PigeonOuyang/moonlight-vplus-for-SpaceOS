@@ -138,11 +138,12 @@ pico-cli emulator install --yes
 .\tools\spatial\test-emulator.ps1 -Device emulator-5554
 ```
 
-脚本安装应用和测试包，执行 `SpaceOsResizeTest` 与 `SpaceOsInputTest`，
-并检查 `OK (8 tests)`、失败/跳过状态及远端退出码。日志保存在系统临时目录。
+脚本安装应用和测试包，执行 `SpaceOsResizeTest`、`SpaceOsInputTest` 与
+`SpaceOsBrowseTest`，并检查 `OK (19 tests)`、失败/跳过状态及远端退出码。
+日志保存在 `app/build/reports/spatial-emulator/`，可用 `-ReportName` 指定目录名。
 自动化不连接主机或启动视频解码器。
 
-八项回归覆盖：
+八项既有视频窗口与输入回归覆盖：
 
 - 主机页面在窗口缩放后保持存活。
 - VideoComponent 初始化、关闭及窗口缩放期间的有效 Surface 复用。
@@ -156,10 +157,29 @@ pico-cli emulator install --yes
 `SpaceOsRayProbeTest` 是单独的人工射线探针，需要在观察窗口内向模拟器提供
 控制器和眼手输入，不属于上述八项自动回归。
 
+十一项浏览回归覆盖设置入口与旧 Intent 复用、同窗设置与详情、搜索逐级返回、resize 后身份与状态保持、
+关于父子层级、EasyTier 浮层、不可取消任务、非交互图片外延、设置子内容、
+主题提交及文件选择结果恢复。原设置业务回归可单独运行：
+
+```powershell
+.\tools\spatial\test-emulator.ps1 -SkipInstall -ExpectedTests 25 -ReportName spatial-business -TestClasses @(
+    'com.limelight.preferences.SettingsActionSheetSelectionTest',
+    'com.limelight.preferences.StreamSettingsDisplayChoiceTest',
+    'com.limelight.preferences.AddComputerManuallyFocusTest',
+    'com.limelight.binding.input.advance_setting.element.CrownOfflineEditorTest'
+)
+```
+
 ## 已验证结果与边界
 
-本地应用与测试 APK 构建及 APK v2 签名验证通过。最新八项回归全部通过，
-耗时 33.486 秒；三个相关普通单测套件共 42 项曾通过。
+本地首批浏览交互改造的最终应用与测试 APK 构建及 APK v2 签名验证通过。
+本轮 19 项 Spatial 与 25 项原设置业务用例最终全部完成验证，共 44 个不同用例。
+整组分别通过 18 项与 24 项，修正测试输入、SDK 实例调用和 ActivityScenario
+Intent 追踪后，最后 2 项补测通过（12.669 秒）。完整失败与补测原文均保留，
+结果见工作区 `SpaceOS首批改造结果.md` 和 `PICO模拟器测试状态.md`。
+
+此前视频视口修复的八项回归全部通过，耗时 33.486 秒；
+三个相关普通单测套件共 42 项曾通过。
 
 官方 PICO 模拟器已确认提供 H.264/HEVC 解码器，并实际串流出画。真实 Desktop
 验证完成两轮 `5120×1440 → 2560×1440`，另确认 `1920×1080` 出画。原生系统
@@ -184,7 +204,7 @@ pico-cli emulator install --yes
 
 ## 实现说明
 
-`Application` 注册默认容器，`PcView` 的平台基类负责启动适配。普通 Android
+`Application` 注册默认容器，SpaceOS 系统为原 XML 宿主创建空间窗口。普通 Android
 由 `app/src/android` 提供无 Spatial SDK 的适配实现；`app/src/spatial` 提供
 SpaceOS 平台基类、窗口和视频实现。SpatialStubActivity 要求匹配的 DSL 容器，
 不能直接替换原 XML 页面的 Activity；当前串流页沿用 ComponentActivity。
@@ -202,3 +222,98 @@ SpaceContentView 只在自己的布局回调中发布裁剪，外层 Compose 布
 
 `SurfaceRenderTexture.toGlobal()` 用于显式管理纹理生命周期，不表示视频全局显示。
 空间窗口 resize 只影响呈现；主机/应用列表和设置仍为原二维界面。
+
+## 浏览窗口与空间浮层（改造第一批）
+
+PCView 与设置页使用同一个 Activity、task 和 SpaceOS 容器。spatial 的
+`PcViewActivity` 复用原 `StreamSettings` 控制器和 `SettingsFragment`，将原设置
+XML 放入主页的内容层。进入设置隐藏主页交互，返回时恢复原主机列表；普通
+Android 的 `PcViewActivity` 仍继承原 `ThemedActivity` 并启动独立设置 Activity。
+AppView 的设置按钮通过 `StreamSettings.createIntent` 返回 PCView 同窗设置；
+其余 AppView 与 Game 的平台基类及启动模式保持原路径。
+
+最新要求恢复共用后方背景，四周扩大并向外渐隐到透明；透明全页不再浮起。
+设置页不创建 `settingsBackgroundImage`，不启动第二套图像解码或租约；
+图片由唯一后方装饰 View 显示，原 `pcBackgroundImage` 保留输入入口。
+源图保持上游屏幕尺寸解码和 `DownsampleStrategy.CENTER_INSIDE`；
+主体保留 `centerCrop`，PCView 与设置分别使用原滤镜和遮罩。
+后方装饰的尺寸、输入穿透及生命周期见下文。背景配色变化同时
+刷新设置控件；设置返回、窗口 resize 和主题刷新保留主页背景 View。设置
+分类、搜索、详情导航与列表位置保存于浏览宿主，文件选择仍经原 Fragment
+ActivityResult 通道返回。
+
+关于及生态项目、EasyTier、主题、右上菜单、设置选择与原编辑弹窗通过
+`SpatialPresentation` 统一配置原生空间属性。`NativeSpatialWindows` 调用 SDK
+6.3.4 的 `applySpatialProperties` JVM 接口，设置原生层级、模态和浮出效果，
+并关闭材料背景，保留原完整 XML/Compose 内容。窗口类型在显示前配置，
+已显示窗口只更新属性。适配层不改变原 gravity、x/y、宽高，也不启用原生强制居中；
+菜单使用上游锚点位置，选择列表和普通弹窗沿用上游各自的定位。多选仍保留草稿、确认和取消，
+动态能力过滤及 Int 类型帧队列继续使用原 Preference 逻辑。
+
+新增 `SpaceOsBrowseTest` 验证同窗导航、搜索返回、resize、背景复用、原生
+父子弹层、不可取消弹窗、上游位置保持和主题提交。现有设置选择与自定义显示
+选项测试继续作为业务回归，执行结果见本轮测试记录。
+
+手动添加主机、诊断、手柄鼠标、摇杆校准、Crown 管理与离线编辑、手册、
+开源声明的原内容抽为 `SettingsContentController`。普通 Android 由原命名的
+Activity 包装器驱动；SpaceOS 浏览页通过 `SettingsContentLauncher` 将同一
+内容放入原生嵌套窗口。没有把 Activity 的 decorView 嵌入其他 Activity，
+也不为这些内容新建 task 或 Dock 项。浮层关闭释放控制器的生命周期、
+ViewModel、服务及异步任务；系统文件选择仍使用原 Intent，由浏览宿主的
+ActivityResultRegistry 把结果交回内容控制器。手动添加主机的结果仍交回
+PCView 原请求处理逻辑。
+
+透明全页设置详情保留原列表和返回按钮，直接在宿主窗口原内容框显示，
+不创建浮层、窗口压暗或第二次模糊。HDR、画面适配、音频、手柄与输入等
+详情共用此路径；隐藏原主设置控件，返回时恢复原列表容器。
+普通弹窗、菜单、下拉与设置子 Activity 内容仍使用原生 Z 层级及上游位置。
+
+PCView 唯一加载未压暗的背景图源，`SpatialBrowseBackdrop` 在原生
+后方装饰层中向后偏移 16dp，四周扩大 32dp 并连续渐隐到透明，不增加外围模糊。
+图片使用整个后方背景区域的宽高计算上游 `CENTER_CROP`，等比缩放、
+居中裁切并按 ImageView 规则取整平移，再应用外围 alpha 渐隐；
+不以可交互矩形缩放图像，避免上下外圈重复边缘像素形成拉伸条纹。
+设置主体沿用 2/3 的原背景模糊，PCView 保留原最终滤镜效果；只有一个后方绘制 View，
+前景 ImageView 只保留原输入入口。PCView 使用原 120/255 黑色压暗，
+进入同窗设置后移除该压暗，设置保留原浅/深色半透明遮罩和卡片。
+每页遮罩仅在后方图片的原交互矩形内合成一次，外围保留图源颜色。
+浏览启动主题为透明窗口，前景使用零 alpha Drawable 和透明像素格式，
+解除启动时的 Activity 遮挡并清除旧控件残影。
+后方装饰无输入、焦点和模态遮罩，随主窗口 resize/隐藏/销毁；
+无图片时保留原页面背景。普通 Android 继续使用原 ImageView 实现。
+
+后方窗口保留 Android 的 `TYPE_APPLICATION_MEDIA` 父 token，
+不重复指定 Spatial 父容器；设备框架在 `parentContainerId > 0` 时会重置 x/y。
+装饰使用明确负 Z、四周负向偏移、`isExtensionWindow=false`，
+不影响主窗口尺寸与系统 Caption Bar。模拟器主窗口为 2160×1440，
+背景实际 frame 为 `[-64,-64]→[2224,1504]`；
+同相机有图、无图、恢复图三次的 Caption 图标中心均为 `(1009,914.5)`。
+
+EasyTier 提示保留原 Tooltip 内容与取消
+语义，仅更新原生层级。主题外观切换刷新当前资源和主页，保留背景 View、
+主机列表位置与 EasyTier 会话。
+
+空间浏览宿主继承 `FragmentActivity`，保留平台列表与 support Preferences 的
+两套 Fragment API；避免 `SpatialStubActivity` 对 XML 页面注入 DSL 内容以及
+在旧独立设置入口使用系统默认容器时的异常。`PcView` 在冷启动和 `onNewIntent`
+接收设置请求，复用已有窗口；旧显式 `StreamSettings` Intent 也转回该入口。
+同窗横竖切换保存多选草稿和来源行焦点，再重建原设置列表与浮层，确认前不写入。
+原业务测试使用同一设置入口，普通 Android 继续测试 Activity 旋转，SpaceOS
+改测原生窗口 resize 与宿主身份保持。
+
+Windows 构建统一 Gradle daemon 的 UTF-8 编码，原生元数据修复使用真实
+工作区路径。8.3 别名只用于原有测试 classpath，不作为原生输出目标。
+
+2026-12-12 的上一轮 Z 轴与上游位置修订已重新构建、签名并安装：
+19 项 Spatial 与 25 项原设置业务用例逐项通过，七张空间截图已核对。
+整组因系统停止应用中断的原始记录和五项补跑记录均保留；
+当轮产物、哈希和完整清单见工作区根目录 `SpaceOS首批改造结果.md`
+与 `SpaceOS-Z浮出修订验证/`。真机眼手交互与性能 A/B 仍需另行验证。
+
+此前透明设置详情背景修正单独记录于工作区根目录
+`SpaceOS设置背景修正.md`：21 项 SpaceOS 与 25 项原设置业务用例全部通过，
+合计 46 个不同用例，无失败或跳过；该数量与哈希属于上一版。
+2026-12-13 的背景完整区域裁切修正通过 22 项 SpaceOS 回归；
+新增用例用上游 ImageView 绘制结果核对横图、竖图、方图与 resize，
+并在旧包复现底部采样差异。当前根目录 APK 与该修复包哈希一致，
+详见工作区根目录 `SpaceOS背景裁切缩放修正.md`。

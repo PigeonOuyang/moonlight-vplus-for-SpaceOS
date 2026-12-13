@@ -226,6 +226,7 @@ class EasyTierController(
             }
         }
         currentDialog = dialog
+        com.limelight.spatial.SpatialPresentation.prepare(dialog, activity)
         dialog.show()
         AppDialogStyler.applyCustomContent(dialog, activity)
     }
@@ -454,6 +455,7 @@ class EasyTierController(
         TooltipBox(
                 positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
                 tooltip = {
+                    com.limelight.spatial.SpatialPresentation.floatingContent()
                     PlainTooltip {
                         Text(stringResource(R.string.easytier_remote_streaming_tip))
                     }

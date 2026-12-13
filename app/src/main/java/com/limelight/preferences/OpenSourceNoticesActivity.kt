@@ -54,7 +54,17 @@ import org.json.JSONObject
 import java.util.Locale
 
 /** User-visible notices bundled with the APK. The manifest and license files are release inputs. */
-class OpenSourceNoticesActivity : ThemedComponentActivity() {
+class OpenSourceNoticesActivity : SettingsContentActivity() {
+    override fun createContent(host: SettingsContentHost) = OpenSourceNoticesContent(host)
+    companion object {
+        fun open(context: Context) {
+            val intent = Intent(context, OpenSourceNoticesActivity::class.java)
+            if (!SettingsContentLauncher.open(context, intent)) context.startActivity(intent)
+        }
+    }
+}
+
+class OpenSourceNoticesContent(host: SettingsContentHost) : SettingsContentController(host) {
     private data class Notice(
         val id: String,
         val name: String,
@@ -87,7 +97,7 @@ class OpenSourceNoticesActivity : ThemedComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        UiHelper.setLocale(this)
+        UiHelper.setLocale(activity)
         setContent {
             val dark = isSystemInDarkTheme()
             val base = if (dark) darkColorScheme() else lightColorScheme()
@@ -163,7 +173,7 @@ class OpenSourceNoticesActivity : ThemedComponentActivity() {
                             }
                         } else {
                             NoticeDetails(selected, onOpenProject = {
-                                BrowserOnlyLauncher.open(this@OpenSourceNoticesActivity, selected.url)
+                                BrowserOnlyLauncher.open(this@OpenSourceNoticesContent, selected.url)
                             }, onOpenLicense = { showLicense = true })
                         }
                     }

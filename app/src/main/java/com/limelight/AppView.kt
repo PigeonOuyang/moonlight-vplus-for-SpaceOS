@@ -1056,7 +1056,7 @@ class AppView : ThemedComponentActivity(), AdapterFragmentCallbacks {
 
     private fun openStreamSettings() {
         closeTopPanel()
-        startActivity(Intent(this, com.limelight.preferences.StreamSettings::class.java))
+        startActivity(com.limelight.preferences.StreamSettings.createIntent(this))
     }
 
     // ==================== UI 更新 ====================

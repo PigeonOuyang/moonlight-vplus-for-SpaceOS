@@ -24,7 +24,7 @@ import com.bumptech.glide.request.target.CustomTarget
 import com.bumptech.glide.request.target.Target
 import com.bumptech.glide.request.transition.Transition
 import com.bumptech.glide.signature.ObjectKey
-import com.limelight.ui.ThemedActivity
+import com.limelight.ui.PcViewActivity
 import com.limelight.utils.AppTheme
 import com.limelight.unlock.HostUnlockCredentialStore
 import com.limelight.unlock.HostUnlockUi
@@ -63,6 +63,8 @@ import com.limelight.preferences.ResolutionValidator
 import com.limelight.preferences.GlPreferences
 import com.limelight.preferences.PreferenceConfiguration
 import com.limelight.preferences.StreamSettings
+import com.limelight.spatial.SpatialPresentation
+import com.limelight.spatial.SpatialBrowseBackdrop
 import com.limelight.ui.AdapterFragment
 import com.limelight.ui.AdapterFragmentCallbacks
 import com.limelight.ui.FeatureGuideRegistry
@@ -215,7 +217,7 @@ internal fun resolveSunshineWebUiUrl(details: ComputerDetails): String? {
     return "https://${ComputerDetails.AddressTuple(endpoint.host, endpoint.httpPort + 1)}"
 }
 
-class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listener, EasyTierController.VpnPermissionCallback {
+class PcView : PcViewActivity(), AdapterFragmentCallbacks, ShakeDetector.Listener, EasyTierController.VpnPermissionCallback {
 
     // Constants
     companion object {
@@ -266,6 +268,8 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
     private lateinit var pcGridAdapter: PcGridAdapter
     private var pcListView: AbsListView? = null
     private var backgroundImageView: ImageView? = null
+    private val browseBackdrop by lazy { SpatialBrowseBackdrop(this) }
+    private var pendingBrowseReinflate = false
     /** 当前主题 overlay 已使用的背景色相桶（用于检测背景刷新后的桶位变化）。 */
     private var themedBgAccentBucket = Int.MIN_VALUE
     private var topSafeArea: Space? = null
@@ -362,6 +366,18 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
 
     // Lifecycle Methods
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (completeOnCreateCalled) openRequestedSettings()
+    }
+
+    private fun openRequestedSettings() {
+        if (!intent.getBooleanExtra(StreamSettings.EXTRA_OPEN_EMBEDDED_SETTINGS, false)) return
+        intent.removeExtra(StreamSettings.EXTRA_OPEN_EMBEDDED_SETTINGS)
+        openSettingsPage()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // Install the SplashScreen API BEFORE super.onCreate so the system can hand off
         // the launch theme. On API 31+ this is the system SplashScreen; on lower APIs the
@@ -426,14 +442,17 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (completeOnCreateCalled) {
-            initializeViews()
+        if (completeOnCreateCalled && !isSettingsPageVisible()) {
+            initializeViews(preserveBackground = SpatialPresentation.isEnabled(this))
+        } else if (isSettingsPageVisible()) {
+            pendingBrowseReinflate = true
         }
         AboutDialogLauncher.onConfigurationChanged(this, newConfig)
     }
 
     override fun onResume() {
         super.onResume()
+        browseBackdrop.start()
         UiHelper.showDecoderCrashDialog(this)
         inForeground = true
         startComputerUpdates()
@@ -444,10 +463,13 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
 
     @Deprecated("Deprecated in Android")
     override fun onBackPressed() {
+        if (handleSettingsPageBack()) return
+        if (SpatialPresentation.dismissTop(this)) return
         requestPcViewExit()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (isSettingsPageVisible()) return super.dispatchKeyEvent(event)
         if (event.action == KeyEvent.ACTION_DOWN &&
             event.keyCode != KeyEvent.KEYCODE_BUTTON_B &&
             event.keyCode != KeyEvent.KEYCODE_ESCAPE &&
@@ -499,6 +521,7 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
     }
 
     override fun onStop() {
+        browseBackdrop.stop()
         super.onStop()
         Dialog.closeDialogs()
     }
@@ -506,6 +529,7 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
     override fun retainPlatformState(): Any? = easyTierController?.ownedSession
 
     override fun onDestroy() {
+        SpatialPresentation.dismissOwned(this)
         AboutDialogLauncher.release(this)
         UpdateManager.cleanup()
         hostUnlockUi.release()
@@ -595,9 +619,31 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
         initializeViews()
     }
 
-    private fun initializeViews() {
-        val loadGeneration = cancelPreviousBackgroundLoad()
+    override fun onEmbeddedSettingsClosed() {
+        browseBackdrop.settings(false)
+        if (pendingBrowseReinflate) {
+            pendingBrowseReinflate = false
+            initializeViews(preserveBackground = true)
+        }
+    }
+
+    override fun onEmbeddedSettingsOpened() {
+        browseBackdrop.settings(true)
+    }
+
+    private fun initializeViews(preserveBackground: Boolean = false) {
+        val retainedBackground = if (preserveBackground) backgroundImageView else null
+        (retainedBackground?.parent as? ViewGroup)?.removeView(retainedBackground)
+        val loadGeneration = if (retainedBackground != null) backgroundLoadGeneration else cancelPreviousBackgroundLoad()
         setContentView(R.layout.activity_pc_view)
+        if (retainedBackground != null) {
+            val placeholder = findViewById<ImageView>(R.id.pcBackgroundImage)
+            val parent = placeholder.parent as ViewGroup
+            val index = parent.indexOfChild(placeholder)
+            val params = placeholder.layoutParams
+            parent.removeView(placeholder)
+            parent.addView(retainedBackground, index, params)
+        }
         UiHelper.notifyNewRootView(this)
 
         // PcView 根布局从 0 淡入，与 splash 退场同时开始，形成 cross-fade：
@@ -657,8 +703,9 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
             ?: Build.MODEL
             ?: "Moonlight V+ Client"
         backgroundImageView = findViewById(R.id.pcBackgroundImage)
+        browseBackdrop.bind(requireNotNull(backgroundImageView))
 
-        loadBackgroundImage(loadGeneration)
+        if (retainedBackground == null) loadBackgroundImage(loadGeneration)
         setupBackgroundImageLongPress()
         initSceneButtons()
         maybeShowBackgroundSourceDialog()
@@ -675,6 +722,8 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
         updateNoPcFoundVisibility()
         handleInitialLoad()
         maybeShowPcViewFeatureGuide()
+        restoreSettingsPageIfNeeded()
+        openRequestedSettings()
     }
 
     private fun maybeShowPcViewFeatureGuide() {
@@ -727,7 +776,9 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
         val toolbarMenuButton = findViewById<ImageButton>(R.id.pcToolbarMenuButton)
 
         refreshAccentTintedToolbarIcons()
-        settingsButton.setOnClickListener { startActivity(Intent(this, StreamSettings::class.java)) }
+        settingsButton.setOnClickListener {
+            if (!openSettingsPage()) startActivity(Intent(this, StreamSettings::class.java))
+        }
 
         aboutButton?.setOnClickListener { AboutDialogLauncher.show(this) }
         easyTierButton?.apply {
@@ -795,7 +846,20 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
             accent = true
         ) {
             popup.dismiss()
-            showAppThemeSheet(this) { recreate() }
+            showAppThemeSheet(this) {
+                if (SpatialPresentation.isEnabled(this)) {
+                    val configuration = Configuration(resources.configuration)
+                    configuration.uiMode = (configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                        if (AppTheme.wantedNight(this)) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+                    resources.updateConfiguration(configuration, resources.displayMetrics)
+                    val baseTheme = packageManager.getActivityInfo(ComponentName(this, javaClass), 0).themeResource
+                    theme.setTo(resources.newTheme().apply { applyStyle(baseTheme, true) })
+                    AppTheme.applyTo(this)
+                    val listState = pcListView?.onSaveInstanceState()
+                    initializeViews(preserveBackground = true)
+                    pcListView?.post { if (listState != null) pcListView?.onRestoreInstanceState(listState) }
+                } else recreate()
+            }
         }
 
         menu.measure(
@@ -824,6 +888,7 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
             anchorBottom
         }
         val popupY = desiredY.coerceIn(0, (screenHeight - menuHeight).coerceAtLeast(0))
+        SpatialPresentation.popup(popup, anchor)
         popup.showAtLocation(anchor.rootView, Gravity.NO_GRAVITY, popupX, popupY)
     }
 
@@ -1107,6 +1172,7 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
      */
     private fun cancelPreviousBackgroundLoad(): Int {
         backgroundLoadJob?.cancel()
+        browseBackdrop.clear()
         displayedBackgroundKey = null
         backgroundImageView?.let { Glide.with(applicationContext).clear(it) }
         backgroundDisplayTarget?.let { Glide.with(applicationContext).clear(it) }
@@ -1138,6 +1204,10 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
         if (loadGeneration != backgroundLoadGeneration) return
         BgAccent.saveBucket(this, bucket)
         refreshBackgroundAccent(bucket)
+        if (browseBackdrop.show(bitmap)) {
+            displayedBackgroundKey = key
+            return
+        }
         applyBlurredBackground(bitmap, loadGeneration, key, guarded)
     }
 
@@ -1145,6 +1215,7 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
         if (bucket == themedBgAccentBucket) return
         themedBgAccentBucket = bucket
         AppTheme.applyTo(this)
+        refreshSettingsPageAccent()
         pcGridAdapter.notifyDataSetChanged()
         refreshAccentTintedToolbarIcons()
         findViewById<com.limelight.ui.HostSearchRadarView>(R.id.host_search_radar)?.refreshAccentColor()
@@ -1287,6 +1358,7 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
             resumePendingStartupUpdateCheck()
         }
         backgroundSourceDialogShowing = true
+        SpatialPresentation.prepare(dialog, this)
         dialog.show()
         AppDialogStyler.applySystemChoiceList(dialog, this)
     }
@@ -1350,7 +1422,9 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
             this,
             resources.configuration.orientation
         )
-        if (resolved.target == null || backgroundImageView?.drawable == null || displayedBackgroundKey != resolved.cacheKey) {
+        if (resolved.target == null ||
+            (backgroundImageView?.drawable == null && !browseBackdrop.hasImage()) ||
+            displayedBackgroundKey != resolved.cacheKey) {
             showToast(getString(R.string.image_not_loaded_please_retry))
             return
         }
@@ -2127,7 +2201,7 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
                 .setMessage(getString(R.string.scene_empty_message, sceneNumber))
                 .setPositiveButton(R.string.save_current_config_to_scene) { _, _ -> saveCurrentConfiguration(sceneNumber) }
                 .setNegativeButton(R.string.dialog_button_cancel, null)
-                .show()
+                .create().also { SpatialPresentation.prepare(it, this); it.show() }
                 .also { AppDialogStyler.installDismissKeys(it) }
     }
 
@@ -2137,7 +2211,7 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
                 .setMessage(getString(R.string.overwrite_scene_config, sceneNumber))
                 .setPositiveButton(R.string.dialog_button_save) { _, _ -> saveCurrentConfiguration(sceneNumber) }
                 .setNegativeButton(R.string.dialog_button_cancel, null)
-                .show()
+                .create().also { SpatialPresentation.prepare(it, this); it.show() }
                 .also { AppDialogStyler.installDismissKeys(it) }
     }
 
@@ -2298,11 +2372,12 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
             ),
             onAction = { action ->
                 when (action.id) {
-                    ADD_PC_MANUALLY_ID ->
-                    startActivityForResult(
-                        Intent(this, AddComputerManually::class.java),
-                        ADD_COMPUTER_REQUEST_CODE
-                    )
+                    ADD_PC_MANUALLY_ID -> {
+                        val intent = Intent(this, AddComputerManually::class.java)
+                        if (!com.limelight.preferences.SettingsContentLauncher.open(this, intent) { result, data ->
+                            onActivityResult(ADD_COMPUTER_REQUEST_CODE, result, data)
+                        }) startActivityForResult(intent, ADD_COMPUTER_REQUEST_CODE)
+                    }
                     ADD_PC_QR_SCAN_ID -> startQrScan()
                 }
             }
@@ -3096,6 +3171,7 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
             }
             .setNegativeButton(R.string.dialog_button_cancel, null)
             .create()
+        SpatialPresentation.prepare(dialog, this)
         dialog.show()
         AppDialogStyler.apply(dialog, this)
     }
@@ -3667,7 +3743,7 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
             .setMessage(R.string.lan_direct_retry_message)
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(retryLabel) { _, _ -> retry() }
-            .show()
+            .create().also { SpatialPresentation.prepare(it, this); it.show() }
     }
 
     private fun showHostDetails(computer: ComputerDetails) {

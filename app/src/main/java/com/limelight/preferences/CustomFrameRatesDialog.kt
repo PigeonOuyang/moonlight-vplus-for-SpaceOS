@@ -173,6 +173,7 @@ object CustomFrameRatesDialog {
             if (confirmedByUser) onCommit(current)
             onClosed()
         }
+        com.limelight.spatial.SpatialPresentation.prepare(dialog, context)
         dialog.show()
         CustomResolutionsDialog.applyDialogWidth(dialog, context)
         composeView.post {

@@ -204,6 +204,7 @@ object CustomResolutionsDialog {
             else onCommit(current)
             onClosed()
         }
+        com.limelight.spatial.SpatialPresentation.prepare(dialog, context)
         dialog.show()
         applyDialogWidth(dialog, context)
         composeView.post {

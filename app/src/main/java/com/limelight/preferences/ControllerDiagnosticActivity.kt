@@ -140,7 +140,11 @@ import kotlinx.coroutines.launch
 import com.limelight.utils.appAccentSoftColor
 import com.limelight.utils.appAccentColor
 
-class ControllerDiagnosticActivity : ThemedComponentActivity(), UsbDriverListener,
+class ControllerDiagnosticActivity : SettingsContentActivity() {
+    override fun createContent(host: SettingsContentHost) = ControllerDiagnosticContent(host)
+}
+
+class ControllerDiagnosticContent(host: SettingsContentHost) : SettingsContentController(host), UsbDriverListener,
     UsbDriverService.UsbDriverStateListener {
     private var snapshot by mutableStateOf(ControllerDiagnostics.Snapshot(emptyList()))
     private val simulatorHandler = Handler(Looper.getMainLooper())
@@ -238,8 +242,8 @@ class ControllerDiagnosticActivity : ThemedComponentActivity(), UsbDriverListene
             }
             usbDriverBinder = binder
             val listenerAttached = runCatching {
-                binder.setListener(this@ControllerDiagnosticActivity)
-                binder.setStateListener(this@ControllerDiagnosticActivity)
+                binder.setListener(this@ControllerDiagnosticContent)
+                binder.setStateListener(this@ControllerDiagnosticContent)
             }.isSuccess
             if (!listenerAttached) {
                 markShortcutTestReady()
@@ -287,7 +291,7 @@ class ControllerDiagnosticActivity : ThemedComponentActivity(), UsbDriverListene
             isAppearanceLightNavigationBars = lightSystemBars
         }
 
-        UiHelper.setLocale(this)
+        UiHelper.setLocale(activity)
         refreshControllers()
 
         setContent {

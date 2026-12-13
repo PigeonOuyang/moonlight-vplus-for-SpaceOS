@@ -27,7 +27,7 @@ internal class SettingsNavigationTestDriver(private val compose: ComposeTestRule
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
 
     fun launch() {
-        scenario = ActivityScenario.launch(StreamSettings::class.java)
+        scenario = launchSettingsScenario()
         awaitScreen(null)
     }
 
@@ -58,7 +58,7 @@ internal class SettingsNavigationTestDriver(private val compose: ComposeTestRule
             withActivity { activity ->
                 val list = recycler(activity)
                 // Focus can be assigned before a partly visible row finishes scrolling into view.
-                ready = activity.hasWindowFocus() && list.isAttachedToWindow && list.isLaidOut &&
+                ready = list.hasWindowFocus() && list.isAttachedToWindow && list.isLaidOut &&
                     !list.isLayoutRequested && !list.isComputingLayout && !list.hasPendingAdapterUpdates() &&
                     list.scrollState == RecyclerView.SCROLL_STATE_IDLE &&
                     list.adapter is PreferenceGroupAdapter && condition(activity)
@@ -124,7 +124,7 @@ internal class SettingsNavigationTestDriver(private val compose: ComposeTestRule
     fun assertFocusedPreference(key: String) {
         awaitReady { activity ->
             val list = recycler(activity)
-            val row = activity.currentFocus?.let(list::findContainingItemView)
+            val row = list.findFocus()?.let(list::findContainingItemView)
             val position = row?.let(list::getChildAdapterPosition) ?: RecyclerView.NO_POSITION
             position != RecyclerView.NO_POSITION &&
                 (list.adapter as PreferenceGroupAdapter).getItem(position)?.key == key
@@ -160,7 +160,7 @@ internal class SettingsNavigationTestDriver(private val compose: ComposeTestRule
                 val adapter = list.adapter as? PreferenceGroupAdapter ?: return@withActivity
                 if (list.isLayoutRequested || list.isComputingLayout || list.hasPendingAdapterUpdates() ||
                     list.scrollState != RecyclerView.SCROLL_STATE_IDLE) return@withActivity
-                val focused = activity.currentFocus?.let(list::findContainingItemView)
+                val focused = list.findFocus()?.let(list::findContainingItemView)
                 if (focusedKey != null) {
                     val focusedRow = focused ?: return@withActivity
                     val position = list.getChildAdapterPosition(focusedRow)
@@ -189,8 +189,10 @@ internal class SettingsNavigationTestDriver(private val compose: ComposeTestRule
             expectedScreen = fragment(activity).activeSettingsScreenKey
             val landscape = activity.resources.configuration.orientation != Configuration.ORIENTATION_LANDSCAPE
             targetOrientation = if (landscape) Configuration.ORIENTATION_LANDSCAPE else Configuration.ORIENTATION_PORTRAIT
-            activity.requestedOrientation = if (landscape) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-                else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            if (!resizeSettingsWindow(activity)) {
+                activity.requestedOrientation = if (landscape) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                    else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            }
         }
         awaitReady { activity ->
             activity.resources.configuration.orientation == targetOrientation &&
@@ -206,7 +208,7 @@ internal class SettingsNavigationTestDriver(private val compose: ComposeTestRule
     }
 
     fun press(code: Int) {
-        instrumentation.sendKeyDownUpSync(code)
+        sendSettingsKey(code)
         compose.waitForIdle()
         instrumentation.waitForIdleSync()
     }
@@ -221,7 +223,7 @@ internal class SettingsNavigationTestDriver(private val compose: ComposeTestRule
     }
 
     private fun recycler(activity: StreamSettings): RecyclerView =
-        activity.findViewById(androidx.preference.R.id.recycler_view)
+        settingsRecycler(activity)
 
     private fun fragment(activity: StreamSettings): StreamSettings.SettingsFragment =
         activity.supportFragmentManager.fragments.filterIsInstance<StreamSettings.SettingsFragment>().single()

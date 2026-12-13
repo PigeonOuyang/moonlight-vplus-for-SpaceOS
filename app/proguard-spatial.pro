@@ -2,6 +2,24 @@
 -keep class com.pico.spatial.ui.platform.resize.SpatialContainerUtils { *; }
 # Keep the small platform adapter accessible for Spatial runtime tests.
 -keep class com.limelight.spatial.SpatialPlatform { public *; }
+# Browse instrumentation reads native window geometry and shared controller state.
+-keep class com.limelight.spatial.SpatialPresentation { *; }
+-keep class com.limelight.spatial.SpatialPresentation$Entry { *; }
+-keep class com.limelight.spatial.NativeSpatialWindows { *; }
+-keep class com.limelight.spatial.SpatialBrowseBackdrop { *; }
+-keep class com.limelight.spatial.SpatialBrowseBackdrop$* { *; }
+-keepclassmembers class com.limelight.PcView {
+    private com.limelight.spatial.SpatialBrowseBackdrop getBrowseBackdrop();
+}
+# The SDK alignment value class requires the JVM constructor bridge.
+-keep class com.pico.spatial.ui.foundation.window.AugmentProperties { *; }
+-keep class com.limelight.ui.PcViewActivity { *; }
+-keep class com.limelight.preferences.SettingsContentLauncher { *; }
+-keep class com.limelight.preferences.SettingsContentHost { *; }
+-keep class com.limelight.preferences.SettingsContentController { *; }
+-keepclassmembers class com.limelight.preferences.AddComputerManually {
+    void setAddingState*(boolean);
+}
 # These classes are supplied by the SpaceOS framework.
 -dontwarn com.spatial.app.BaseAppContainer
 -dontwarn com.spatial.app.SpatialContainerCallback

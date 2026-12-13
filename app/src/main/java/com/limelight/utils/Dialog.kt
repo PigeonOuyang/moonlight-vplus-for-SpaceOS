@@ -61,6 +61,7 @@ class Dialog private constructor(
 
         synchronized(rundownDialogs) {
             rundownDialogs.add(this)
+            com.limelight.spatial.SpatialPresentation.prepare(alert, activity)
             alert.show()
         }
         notifyVisibilityChanged()
@@ -157,6 +158,7 @@ class Dialog private constructor(
 
         synchronized(rundownDialogs) {
             rundownDialogs.add(this)
+            com.limelight.spatial.SpatialPresentation.prepare(alert, activity)
             alert.show()
         }
         notifyVisibilityChanged()

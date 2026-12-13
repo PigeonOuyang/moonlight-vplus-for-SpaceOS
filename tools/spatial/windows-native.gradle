@@ -1,36 +1,45 @@
 import groovy.json.JsonOutput
 
-// Windows ndk-build prints paths in GBK, while AGP reads its dry-run as UTF-8.
-// Repair only the generated metadata; compilation still uses the original makefiles.
+// The daemon reads metadata as UTF-8 (see gradle.properties). ndk-build can
+// still emit GBK paths. Repair generated metadata only, keeping real workspace
+// paths for native outputs rather than Windows 8.3 aliases.
 gradle.projectsEvaluated {
-    def app = rootProject.project(':app')
     def root = rootProject.projectDir.absolutePath
-    def damagedRoot = new String(root.getBytes('GBK'), 'UTF-8')
-    def replacements = [root, root.replace('\\', '/')].collect { actual ->
-        def damaged = new String(actual.getBytes('GBK'), 'UTF-8')
-        [
-            JsonOutput.toJson(damaged).substring(1, JsonOutput.toJson(damaged).length() - 1),
-            JsonOutput.toJson(actual).substring(1, JsonOutput.toJson(actual).length() - 1),
-            damaged.replace('\\', '\\\\'),
-            actual.replace('\\', '\\\\'),
-        ]
-    }
-    def repairMetadata = {
-        if (damagedRoot == root) return
-        app.fileTree('build/.cxx') {
-            include '**/android_gradle_build*.json'
-        }.each { metadata ->
-            def original = metadata.getText('UTF-8')
-            def repaired = original
-            replacements.each { pair ->
-                // GSON can write literal Unicode; JsonOutput escapes it.
-                repaired = repaired.replace(pair[0], pair[1]).replace(pair[2], pair[3])
-            }
-            if (repaired != original) metadata.write(repaired, 'UTF-8')
+    def shortRoot = rootProject.findProperty('moonlightShortProjectRoot')?.toString()
+    def replacements = [root, root.replace('\\', '/')].collectMany { actual ->
+        def variants = [new String(actual.getBytes('GBK'), 'UTF-8'),
+                        new String(actual.getBytes('UTF-8'), 'GBK')]
+        if (shortRoot) variants += actual.contains('/') ? shortRoot.replace('\\', '/') : shortRoot
+        variants.collect { damaged ->
+            [
+                JsonOutput.toJson(damaged).substring(1, JsonOutput.toJson(damaged).length() - 1),
+                JsonOutput.toJson(actual).substring(1, JsonOutput.toJson(actual).length() - 1),
+                damaged.replace('\\', '\\\\'), actual.replace('\\', '\\\\')
+            ]
         }
     }
-    app.tasks.configureEach {
-        if (name.startsWith('configureNdkBuild')) doLast { repairMetadata() }
-        if (name.startsWith('buildNdkBuild')) doFirst { repairMetadata() }
+    rootProject.allprojects.each { nativeProject ->
+        def repairMetadata = {
+            ['.cxx', 'build/.cxx'].each { directory ->
+                nativeProject.fileTree(directory) {
+                    include '**/android_gradle_build*.json'
+                }.each { metadata ->
+                    def original = metadata.getText('UTF-8')
+                    def repaired = original
+                    replacements.each { pair ->
+                        repaired = repaired.replace(pair[0], pair[1]).replace(pair[2], pair[3])
+                    }
+                    if (repaired != original) metadata.write(repaired, 'UTF-8')
+                }
+            }
+        }
+        nativeProject.tasks.configureEach {
+            if (name.startsWith('configureCMake') || name.startsWith('configureNdkBuild')) {
+                doFirst { repairMetadata() }
+                doLast { repairMetadata() }
+            }
+            if (name.startsWith('buildCMake') || name.startsWith('buildNdkBuild') ||
+                    name.startsWith('externalNativeBuild')) doFirst { repairMetadata() }
+        }
     }
 }

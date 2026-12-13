@@ -10,7 +10,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 private val nightOverrideFailureLogged = AtomicBoolean(false)
 
-private fun Context.withNightOverrideSafely(): Context {
+internal fun Context.withNightOverrideSafely(): Context {
     val override = AppTheme.nightOverride(this) ?: return this
     return try {
         // Apply the configuration before Activity attaches the base context. Some

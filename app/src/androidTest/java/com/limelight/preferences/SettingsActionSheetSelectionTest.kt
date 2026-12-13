@@ -68,7 +68,7 @@ class SettingsActionSheetSelectionTest {
             .putBoolean("checkbox_enable_perf_overlay", true)
             .putStringSet(DISPLAY_ITEMS_KEY, ORIGINAL_ITEMS)
             .commit()
-        scenario = ActivityScenario.launch(StreamSettings::class.java)
+        scenario = launchSettingsScenario()
         InstrumentationRegistry.getInstrumentation().waitForIdleSync()
     }
 
@@ -298,8 +298,8 @@ class SettingsActionSheetSelectionTest {
             requireNotNull(scenario).onActivity { activity ->
                 val fragment = activity.supportFragmentManager.fragments
                     .filterIsInstance<StreamSettings.SettingsFragment>().single()
-                val list = activity.findViewById<RecyclerView>(androidx.preference.R.id.recycler_view)
-                ready = fragment.activeSettingsScreenKey == screenKey && activity.hasWindowFocus() &&
+                val list = settingsRecycler(activity)
+                ready = fragment.activeSettingsScreenKey == screenKey && list.hasWindowFocus() &&
                     list.isAttachedToWindow && list.isLaidOut && !list.isLayoutRequested
             }
             ready
@@ -308,7 +308,7 @@ class SettingsActionSheetSelectionTest {
         InstrumentationRegistry.getInstrumentation().waitForIdleSync()
         var position = RecyclerView.NO_POSITION
         requireNotNull(scenario).onActivity { activity ->
-            val list = activity.findViewById<RecyclerView>(androidx.preference.R.id.recycler_view)
+            val list = settingsRecycler(activity)
             val adapter = list.adapter as PreferenceGroupAdapter
             position = (0 until adapter.itemCount).first { adapter.getItem(it)?.key == key }
             val preference = requireNotNull(adapter.getItem(position))
@@ -318,14 +318,14 @@ class SettingsActionSheetSelectionTest {
         compose.waitUntil(5_000) {
             var laidOut = false
             requireNotNull(scenario).onActivity { activity ->
-                val list = activity.findViewById<RecyclerView>(androidx.preference.R.id.recycler_view)
+                val list = settingsRecycler(activity)
                 laidOut = list.findViewHolderForAdapterPosition(position)?.itemView?.isLaidOut == true
             }
             laidOut
         }
         InstrumentationRegistry.getInstrumentation().waitForIdleSync()
         requireNotNull(scenario).onActivity { activity ->
-            val list = activity.findViewById<RecyclerView>(androidx.preference.R.id.recycler_view)
+            val list = settingsRecycler(activity)
             val row = requireNotNull(list.findViewHolderForAdapterPosition(position)?.itemView)
             assertTrue(row.requestFocusFromTouch())
         }
@@ -336,8 +336,8 @@ class SettingsActionSheetSelectionTest {
         compose.waitUntil(5_000) {
             var focusedKey: String? = null
             requireNotNull(scenario).onActivity { activity ->
-                val list = activity.findViewById<RecyclerView>(androidx.preference.R.id.recycler_view)
-                val focusedRow = activity.currentFocus?.let(list::findContainingItemView)
+                val list = settingsRecycler(activity)
+                val focusedRow = list.findFocus()?.let(list::findContainingItemView)
                 val position = focusedRow?.let(list::getChildAdapterPosition) ?: RecyclerView.NO_POSITION
                 if (position != RecyclerView.NO_POSITION) {
                     focusedKey = (list.adapter as PreferenceGroupAdapter).getItem(position)?.key
@@ -357,22 +357,26 @@ class SettingsActionSheetSelectionTest {
         var previousActivity: StreamSettings? = null
         var previousRecycler: RecyclerView? = null
         var targetOrientation = Configuration.ORIENTATION_UNDEFINED
+        var spatialResize = false
         requireNotNull(scenario).onActivity { activity ->
             previousActivity = activity
-            previousRecycler = activity.findViewById(androidx.preference.R.id.recycler_view)
+            previousRecycler = settingsRecycler(activity)
             val toLandscape = activity.resources.configuration.orientation != Configuration.ORIENTATION_LANDSCAPE
             targetOrientation = if (toLandscape) Configuration.ORIENTATION_LANDSCAPE
                 else Configuration.ORIENTATION_PORTRAIT
-            activity.requestedOrientation = if (toLandscape) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-                else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            spatialResize = resizeSettingsWindow(activity)
+            if (!spatialResize) {
+                activity.requestedOrientation = if (toLandscape) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                    else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            }
         }
         compose.waitUntil(10_000) {
             var rotationCompleted = false
             requireNotNull(scenario).onActivity { activity ->
-                val recycler = activity.findViewById<RecyclerView>(androidx.preference.R.id.recycler_view)
-                rotationCompleted = activity !== previousActivity &&
+                val recycler = settingsRecycler(activity)
+                rotationCompleted = (if (spatialResize) activity === previousActivity else activity !== previousActivity) &&
                     activity.resources.configuration.orientation == targetOrientation &&
-                    previousActivity?.isDestroyed == true &&
+                    (spatialResize || previousActivity?.isDestroyed == true) &&
                     previousRecycler?.isAttachedToWindow == false &&
                     recycler != null && recycler !== previousRecycler &&
                     recycler.isAttachedToWindow && recycler.isLaidOut &&
@@ -387,7 +391,7 @@ class SettingsActionSheetSelectionTest {
     private fun navigateDown(count: Int) = repeat(count) { sendKey(KeyEvent.KEYCODE_DPAD_DOWN) }
 
     private fun sendKey(code: Int) {
-        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(code)
+        sendSettingsKey(code)
         compose.waitForIdle()
         InstrumentationRegistry.getInstrumentation().waitForIdleSync()
     }

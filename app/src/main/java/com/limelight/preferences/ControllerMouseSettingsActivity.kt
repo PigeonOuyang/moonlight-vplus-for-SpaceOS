@@ -53,10 +53,14 @@ import com.limelight.utils.UiHelper
 import com.limelight.utils.appAccentColor
 import kotlin.math.roundToInt
 
-class ControllerMouseSettingsActivity : ThemedAppCompatActivity() {
+class ControllerMouseSettingsActivity : SettingsContentActivity() {
+    override fun createContent(host: SettingsContentHost) = ControllerMouseSettingsContent(host)
+}
+
+class ControllerMouseSettingsContent(host: SettingsContentHost) : SettingsContentController(host) {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        UiHelper.setLocale(this)
+        UiHelper.setLocale(activity)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val prefs = PreferenceManager.getDefaultSharedPreferences(this)
 

@@ -143,7 +143,15 @@ import kotlin.concurrent.thread
 import kotlin.math.abs
 import com.limelight.utils.UiHelper
 
-class CrownStoreActivity : ThemedAppCompatActivity() {
+class CrownStoreActivity : SettingsContentActivity() {
+    override fun createContent(host: SettingsContentHost) = CrownStoreContent(host)
+    companion object {
+        const val EXTRA_OPEN_IMPORT_PACKAGE = "extra_open_crown_import_package"
+        const val EXTRA_OPEN_MY_CROWNS = "extra_open_crown_my_crowns"
+    }
+}
+
+class CrownStoreContent(host: SettingsContentHost) : SettingsContentController(host) {
     private enum class CrownTab {
         STORE,
         MINE
@@ -596,6 +604,7 @@ class CrownStoreActivity : ThemedAppCompatActivity() {
                     expanded = actionsExpanded,
                     onDismissRequest = { actionsExpanded = false }
                 ) {
+                    com.limelight.spatial.SpatialPresentation.floatingContent()
                     if (selectedProfile == null && state.selectedTab == CrownTab.STORE) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.crown_store_action_refresh)) },
@@ -832,6 +841,7 @@ class CrownStoreActivity : ThemedAppCompatActivity() {
                                     expanded = sortMenuExpanded,
                                     onDismissRequest = { sortMenuExpanded = false }
                                 ) {
+                                    com.limelight.spatial.SpatialPresentation.floatingContent()
                                     StoreSort.entries.forEach { option ->
                                         DropdownMenuItem(
                                             text = { Text(storeSortLabel(option)) },
@@ -1368,6 +1378,7 @@ class CrownStoreActivity : ThemedAppCompatActivity() {
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false }
                     ) {
+                        com.limelight.spatial.SpatialPresentation.floatingContent()
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.crown_store_action_edit)) },
                             leadingIcon = {
@@ -1380,7 +1391,7 @@ class CrownStoreActivity : ThemedAppCompatActivity() {
                                 menuExpanded = false
                                 startActivity(
                                     CrownEditorActivity.createIntent(
-                                        this@CrownStoreActivity, profile.id.toLong()
+                                        this@CrownStoreContent, profile.id.toLong()
                                     )
                                 )
                             }
@@ -1401,7 +1412,7 @@ class CrownStoreActivity : ThemedAppCompatActivity() {
                             enabled = !profile.isActive,
                             onClick = {
                                 menuExpanded = false
-                                PreferenceManager.getDefaultSharedPreferences(this@CrownStoreActivity)
+                                PreferenceManager.getDefaultSharedPreferences(this@CrownStoreContent)
                                     .edit { putLong(CURRENT_CROWN_CONFIG_ID_KEY, profile.id.toLong()) }
                                 onLocalProfilesChanged()
                             }
@@ -2096,9 +2107,9 @@ class CrownStoreActivity : ThemedAppCompatActivity() {
             text = getString(R.string.message_crown_store_publish_terms)
             textSize = 11f
             includeFontPadding = true
-            setTextColor(ContextCompat.getColor(this@CrownStoreActivity, R.color.app_dialog_title_color))
+            setTextColor(ContextCompat.getColor(this@CrownStoreContent, R.color.app_dialog_title_color))
             buttonTintList = ColorStateList.valueOf(
-                UiHelper.accentColor(this@CrownStoreActivity)
+                UiHelper.accentColor(this@CrownStoreContent)
             )
         }
 
@@ -2265,15 +2276,15 @@ class CrownStoreActivity : ThemedAppCompatActivity() {
             setSingleLine(true)
             setText(value)
             hint = getString(hintRes)
-            setTextColor(ContextCompat.getColor(this@CrownStoreActivity, R.color.crown_text_primary))
-            setHintTextColor(ContextCompat.getColor(this@CrownStoreActivity, R.color.crown_text_secondary))
+            setTextColor(ContextCompat.getColor(this@CrownStoreContent, R.color.crown_text_primary))
+            setHintTextColor(ContextCompat.getColor(this@CrownStoreContent, R.color.crown_text_secondary))
             setPadding(dp(12), 0, dp(12), 0)
             minimumHeight = dp(36)
-            val normalStroke = ContextCompat.getColor(this@CrownStoreActivity, R.color.crown_input_border)
-            val focusedStroke = UiHelper.accentColor(this@CrownStoreActivity)
+            val normalStroke = ContextCompat.getColor(this@CrownStoreContent, R.color.crown_input_border)
+            val focusedStroke = UiHelper.accentColor(this@CrownStoreContent)
             fun applyFieldBackground(focused: Boolean) {
                 background = GradientDrawable().apply {
-                    setColor(ContextCompat.getColor(this@CrownStoreActivity, R.color.crown_input_background))
+                    setColor(ContextCompat.getColor(this@CrownStoreContent, R.color.crown_input_background))
                     cornerRadius = dp(12).toFloat()
                     setStroke(dp(if (focused) 2 else 1), if (focused) focusedStroke else normalStroke)
                 }
@@ -2289,7 +2300,7 @@ class CrownStoreActivity : ThemedAppCompatActivity() {
             addView(TextView(context).apply {
                 // Design P5: micro section labels above each 36dp rounded field.
                 text = getString(labelRes).uppercase(Locale.getDefault())
-                setTextColor(ContextCompat.getColor(this@CrownStoreActivity, R.color.crown_text_secondary))
+                setTextColor(ContextCompat.getColor(this@CrownStoreContent, R.color.crown_text_secondary))
                 textSize = 9.5f
                 letterSpacing = 0.08f
                 typeface = Typeface.DEFAULT_BOLD
@@ -2821,13 +2832,13 @@ class CrownStoreActivity : ThemedAppCompatActivity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(0, dp(5), 0, dp(5))
-                addView(TextView(this@CrownStoreActivity).apply {
+                addView(TextView(this@CrownStoreContent).apply {
                     text = label
                     setTextColor(ContextCompat.getColor(context, R.color.ui_shell_text_secondary))
                     textSize = 11f
                     layoutParams = LinearLayout.LayoutParams(dp(82), LinearLayout.LayoutParams.WRAP_CONTENT)
                 })
-                addView(TextView(this@CrownStoreActivity).apply {
+                addView(TextView(this@CrownStoreContent).apply {
                     text = value
                     setTextColor(ContextCompat.getColor(context, R.color.ui_shell_text_primary))
                     textSize = 13f

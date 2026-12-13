@@ -17,8 +17,8 @@ import com.limelight.utils.UiHelper
  * Standalone Crown layout editor. Hosts the same overlay hierarchy as the in-stream
  * editor so a saved profile can be rearranged without connecting to a host.
  */
-class CrownEditorActivity : Activity() {
-
+class CrownEditorActivity : SettingsContentActivity() {
+    override fun createContent(host: SettingsContentHost) = CrownEditorContent(host)
     companion object {
         const val EXTRA_CONFIG_ID = "crown_editor_config_id"
 
@@ -26,11 +26,14 @@ class CrownEditorActivity : Activity() {
             Intent(context, CrownEditorActivity::class.java).putExtra(EXTRA_CONFIG_ID, configId)
     }
 
+}
+
+class CrownEditorContent(host: SettingsContentHost) : SettingsContentController(host) {
     private var controllerManager: ControllerManager? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        UiHelper.setLocale(this)
+        UiHelper.setLocale(activity)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             // Match the stream window so the canvas keeps the same anchor basis with cutouts.
             window.attributes.layoutInDisplayCutoutMode =
@@ -43,7 +46,7 @@ class CrownEditorActivity : Activity() {
         }
         setContentView(R.layout.activity_crown_editor)
 
-        val configId = intent.getLongExtra(EXTRA_CONFIG_ID, 0L)
+        val configId = intent.getLongExtra(CrownEditorActivity.EXTRA_CONFIG_ID, 0L)
         val manager = ControllerManager(findViewById(R.id.crown_editor_root), this)
         val database = manager.superConfigDatabaseHelper
         if (database == null || !database.configExists(configId)) {
