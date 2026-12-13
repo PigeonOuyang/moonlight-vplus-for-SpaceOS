@@ -1,0 +1,51 @@
+// Keep validation artifacts/cache and installed packages separate from other sessions.
+gradle.projectsLoaded {
+    def validationRoot = new File(gradle.rootProject.findProperty("moonlightValidationRoot")
+            ?: new File(System.getenv("TEMP"), "moonlight-performance-validation").absolutePath)
+    gradle.rootProject.allprojects { project ->
+        project.layout.buildDirectory.set(
+                new File(validationRoot, "build/${project.name}"))
+    }
+}
+gradle.beforeProject { project ->
+    project.pluginManager.withPlugin("com.android.application") {
+        project.androidComponents.finalizeDsl { android ->
+            android.buildTypes.debug.applicationIdSuffix =
+                    gradle.rootProject.findProperty("moonlightValidationSuffix") ?: ".vplus_debug.perfcheck"
+        }
+    }
+}
+gradle.projectsEvaluated {
+    gradle.rootProject.allprojects { project ->
+        project.tasks.withType(Test).configureEach {
+            doFirst {
+                // Java reads its @argument file using the Windows native code page.
+                // Outputs here are outside the repository, so map the workspace parent too.
+                def shortWorkspace = gradle.rootProject.findProperty("moonlightValidationShortWorkspace")
+                if (shortWorkspace) {
+                    def prefix = gradle.rootProject.projectDir.parentFile.absolutePath + File.separator
+                    classpath = project.files(classpath.files.collect { entry ->
+                        def path = entry.absolutePath
+                        path.startsWith(prefix)
+                                ? new File(shortWorkspace.toString(), path.substring(prefix.length()))
+                                : entry
+                    })
+                }
+            }
+        }
+        project.tasks.configureEach {
+            if (name.startsWith("configureCMake") || name.startsWith("buildCMake") ||
+                    name.startsWith("configureNdkBuild") || name.startsWith("buildNdkBuild") ||
+                    name.startsWith("externalNativeBuild") || name.startsWith("prefab") ||
+                    name.startsWith("generateJsonModel") ||
+                    (name.startsWith("merge") && name.endsWith("NativeLibs")) ||
+                    (name.startsWith("strip") && name.endsWith("DebugSymbols")) ||
+                    (name.startsWith("copy") && name.endsWith("JniLibsProjectOnly"))) enabled = false
+        }
+    }
+    def app = gradle.rootProject.project(":app")
+    app.android.sourceSets.spatial.java.srcDir(
+            new File(app.layout.buildDirectory.get().asFile, "generated/aidl_source_output_dir/spatialDebug/out"))
+    app.android.sourceSets.nonRoot.java.srcDir(
+            new File(app.layout.buildDirectory.get().asFile, "generated/aidl_source_output_dir/nonRootDebug/out"))
+}

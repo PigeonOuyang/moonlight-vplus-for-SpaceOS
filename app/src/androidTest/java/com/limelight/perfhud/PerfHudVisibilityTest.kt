@@ -158,6 +158,64 @@ class PerfHudVisibilityTest {
     }
 
     @Test
+    fun standardBatteryKeepsItsMeasuredRowAtFractionalTextSizes() = onMain {
+        val view = newView(PerfHudLayout.BAR, false, PerfHudVisibility(),
+            snapshot(fps = 120f).copy(batteryLevel = 100, clock = "23:59:59",
+                drainPercentPerHour = 12f))
+        val bitmap = Bitmap.createBitmap(5000, 512, Bitmap.Config.ARGB_8888)
+        val canvas = RecordingCanvas(bitmap)
+        try {
+            for (index in 0 until 2000) {
+                val textSize = 10f + index * 0.01f
+                view.setBaseTextSizePx(textSize)
+                val measured = measureAndLayout(view, width = 5000)
+                val battery = measured.first { it.target == PerfHudTarget.BATTERY }.rect
+                assertEquals("wide standard bar must fit on one row", 0f, battery.top, 0f)
+                canvas.texts.clear()
+                canvas.circles.clear()
+                canvas.roundRectColors.clear()
+                view.draw(canvas)
+                val drawn = hits(view).first { it.target == PerfHudTarget.BATTERY }.rect
+                assertEquals("battery changed row when drawing at textSize=$textSize, width=${view.width}",
+                    battery.top, drawn.top, 0f)
+                val batteryText = canvas.texts.first { it.text.contains("100%") }
+                assertTrue("battery must fit the measured height at $textSize", batteryText.bottom <= view.height + 0.01f)
+            }
+        } finally { bitmap.recycle() }
+    }
+
+    @Test
+    fun standardBatteryGrowthUsesAvailableWidthBeforeRequestingLayout() = onMain {
+        val initial = snapshot(fps = 120f).copy(batteryLevel = 9, clock = "12:00")
+        val view = newView(PerfHudLayout.BAR, false, PerfHudVisibility(), initial)
+        val measured = measureAndLayout(view, width = 5000)
+        val top = measured.first { it.target == PerfHudTarget.BATTERY }.rect.top
+        val oldWidth = view.width
+        view.setSnapshot(initial.copy(batteryLevel = 100, drainPercentPerHour = 125f, clock = "23:59:59"))
+        assertEquals("a growing battery must not use the old tight width as the available width",
+            top, hits(view).first { it.target == PerfHudTarget.BATTERY }.rect.top, 0f)
+        assertTrue("battery growth must request the larger layout", view.isLayoutRequested)
+        val refreshed = measureAndLayout(view, width = 5000)
+        assertTrue(view.width > oldWidth)
+        assertEquals(top, refreshed.first { it.target == PerfHudTarget.BATTERY }.rect.top, 0f)
+        draw(view)
+        assertHitsEqual("standard battery growth", refreshed, hits(view))
+    }
+
+    @Test
+    fun genuinelyNarrowStandardBarStillWrapsBatteryAndKeepsItsHitTarget() = onMain {
+        val view = newView(PerfHudLayout.BAR, false, PerfHudVisibility(),
+            snapshot(fps = 120f).copy(batteryLevel = 100, clock = "23:59:59", drainPercentPerHour = 12f))
+        val measured = measureAndLayout(view, width = 360, exact = true)
+        val battery = measured.first { it.target == PerfHudTarget.BATTERY }.rect
+        assertTrue("a genuinely narrow bar should retain normal group wrapping", battery.top > 0f)
+        val drawing = draw(view)
+        assertHitsEqual("narrow standard battery", measured, hits(view))
+        assertTrue(drawing.texts.first { it.text.contains("100%") }.bottom <= view.height + 0.01f)
+        assertEquals(PerfHudTarget.BATTERY, view.targetAt(battery.centerX(), battery.centerY()))
+    }
+
+    @Test
     fun healthOffKeepsOtherMetricColorsAndHeaderBodySpacing() = onMain {
         for ((layout, detailed) in layouts) {
             val view = newView(layout, detailed, PerfHudVisibility(), snapshot(badMetrics = true))
