@@ -19,6 +19,8 @@ import androidx.test.runner.lifecycle.Stage
 import com.limelight.PcView
 import com.limelight.R
 import com.limelight.preferences.StreamSettings
+import com.limelight.preferences.BackgroundSource
+import com.limelight.ui.PixelMapBackgroundDrawable
 import com.limelight.showAppThemeSheet
 import com.limelight.utils.AboutDialogLauncher
 import com.limelight.utils.AppTheme
@@ -40,12 +42,16 @@ class SpaceOsBrowseTest {
     @get:Rule val compose = createEmptyComposeRule()
     private var originalSource: String? = null
     private var sourceSaved = false
+    private var originalBackgroundExtras: Map<String, Any?> = emptyMap()
 
     @Before fun avoidRandomImageDownloadsInWindowTests() {
         assumeTrue(SpatialBuild.isSpatialPlatform())
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
         originalSource = prefs.getString("background_source", null)
+        originalBackgroundExtras = listOf(BackgroundSource.KEY_API_URL,
+            BackgroundSource.KEY_LOCAL_PATH, BackgroundSource.KEY_DIALOG_SHOWN)
+            .associateWith { prefs.all[it] }
         sourceSaved = true
         prefs.edit().putString("background_source", "none").commit()
         com.limelight.preferences.BackgroundSource.invalidateResolvedTarget()
@@ -56,6 +62,13 @@ class SpaceOsBrowseTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         androidx.preference.PreferenceManager.getDefaultSharedPreferences(context).edit().also {
             if (originalSource == null) it.remove("background_source") else it.putString("background_source", originalSource)
+            originalBackgroundExtras.forEach { (key, value) ->
+                when (value) {
+                    null -> it.remove(key)
+                    is String -> it.putString(key, value)
+                    is Boolean -> it.putBoolean(key, value)
+                }
+            }
         }.commit()
         com.limelight.preferences.BackgroundSource.invalidateResolvedTarget()
     }
@@ -118,6 +131,203 @@ class SpaceOsBrowseTest {
         return Regex("(?ms)^  Window #\\d+ Window\\{[^\\n]* Moonlight shared background\\}:\\r?\\n.*?(?=^  Window #|\\z)")
             .findAll(dump).map { it.value }.firstOrNull { it.contains("mOwnerUid=$ownerUid") }
             ?: error("Native shared background window is missing for uid=$ownerUid")
+    }
+
+    private fun assertDefaultBackground(activity: PcView) {
+        val owner = backdrop(activity)
+        val view = rear(owner)
+        assertFalse("Default is a drawable, not a downloaded image", owner.hasImage())
+        assertNull("Default must not create a foreground image",
+            activity.findViewById<ImageView>(R.id.pcBackgroundImage).drawable)
+        val actual = android.graphics.Bitmap.createBitmap(view.width, view.height,
+            android.graphics.Bitmap.Config.ARGB_8888)
+        val expected = android.graphics.Bitmap.createBitmap(view.width, view.height,
+            android.graphics.Bitmap.Config.ARGB_8888)
+        try {
+            view.invalidate()
+            view.draw(android.graphics.Canvas(actual))
+            PixelMapBackgroundDrawable(activity).apply {
+                setBounds(0, 0, view.width, view.height)
+                draw(android.graphics.Canvas(expected))
+            }
+            for ((x, y) in listOf(view.width / 3 to view.height / 3,
+                view.width / 2 to view.height / 2, view.width * 2 / 3 to view.height * 2 / 3)) {
+                assertEquals("Default must remain opaque inside the window",
+                    255, android.graphics.Color.alpha(actual.getPixel(x, y)))
+                assertEquals("Rear must display the upstream default pattern",
+                    expected.getPixel(x, y), actual.getPixel(x, y))
+            }
+            assertTrue("Default retains the outer fade",
+                android.graphics.Color.alpha(actual.getPixel(0, view.height / 2)) <= 5)
+        } finally {
+            actual.recycle()
+            expected.recycle()
+        }
+    }
+
+    @Test fun firstLaunchDefaultSurvivesClosingAndRelaunching() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        androidx.preference.PreferenceManager.getDefaultSharedPreferences(context).edit()
+            .remove(BackgroundSource.KEY_SOURCE).remove(BackgroundSource.KEY_API_URL)
+            .remove(BackgroundSource.KEY_LOCAL_PATH).remove(BackgroundSource.KEY_DIALOG_SHOWN).commit()
+        BackgroundSource.invalidateResolvedTarget()
+        repeat(2) {
+            launch().use { scenario ->
+                await(scenario) { rear(backdrop(it)).isAttachedToWindow && rear(backdrop(it)).width > 0 }
+                scenario.onActivity {
+                    assertSame(BackgroundSource.Auto, BackgroundSource.current(it))
+                    assertDefaultBackground(it)
+                }
+            }
+        }
+    }
+
+    @Test fun onlyExplicitNoneExposesSpaceAcrossSettingsAndWindowLifecycle() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        BackgroundSource.setActive(context, BackgroundSource.Auto)
+        launch().use { scenario ->
+            await(scenario) { rear(backdrop(it)).isAttachedToWindow && rear(backdrop(it)).width > 0 }
+            scenario.onActivity {
+                assertDefaultBackground(it)
+                it.openSettingsPage()
+                assertDefaultBackground(it)
+                assertTrue(it.handleSettingsPageBack())
+                backdrop(it).clear()
+                backdrop(it).stop()
+                assertFalse(rear(backdrop(it)).isAttachedToWindow)
+                backdrop(it).start()
+            }
+            await(scenario) { rear(backdrop(it)).isAttachedToWindow && rear(backdrop(it)).width > 0 }
+            scenario.onActivity {
+                assertDefaultBackground(it)
+                BackgroundSource.setActive(it, BackgroundSource.None)
+            }
+            await(scenario) { !rear(backdrop(it)).isAttachedToWindow }
+            scenario.onActivity {
+                assertFalse(backdrop(it).hasImage())
+                it.openSettingsPage()
+                assertFalse(rear(backdrop(it)).isAttachedToWindow)
+                assertNull(it.findViewById<ImageView>(R.id.pcBackgroundImage).drawable)
+                assertTrue(it.handleSettingsPageBack())
+                BackgroundSource.setActive(it, BackgroundSource.Auto)
+            }
+            await(scenario) { rear(backdrop(it)).isAttachedToWindow && rear(backdrop(it)).width > 0 }
+            scenario.onActivity { assertDefaultBackground(it) }
+        }
+    }
+
+    @Test fun blankApiAndMissingLocalKeepUpstreamDefaultFallback() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
+        for (source in listOf(BackgroundSource.Api, BackgroundSource.Local)) {
+            prefs.edit().putString(BackgroundSource.KEY_SOURCE, source.prefValue)
+                .putBoolean(BackgroundSource.KEY_DIALOG_SHOWN, true)
+                .putString(BackgroundSource.KEY_API_URL, "")
+                .putString(BackgroundSource.KEY_LOCAL_PATH,
+                    java.io.File(context.cacheDir, "missing-background-source.png").absolutePath).commit()
+            BackgroundSource.invalidateResolvedTarget()
+            launch().use { scenario ->
+                await(scenario) { rear(backdrop(it)).isAttachedToWindow && rear(backdrop(it)).width > 0 }
+                scenario.onActivity { assertDefaultBackground(it) }
+            }
+        }
+    }
+
+    @Test fun failedImageDecodeKeepsDefaultUntilUserChoosesNone() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val file = java.io.File(context.cacheDir, "invalid-background-source.png")
+        file.writeText("not an image")
+        try {
+            androidx.preference.PreferenceManager.getDefaultSharedPreferences(context).edit()
+                .putString(BackgroundSource.KEY_SOURCE, BackgroundSource.Local.prefValue)
+                .putString(BackgroundSource.KEY_LOCAL_PATH, file.absolutePath)
+                .putBoolean(BackgroundSource.KEY_DIALOG_SHOWN, true).commit()
+            BackgroundSource.invalidateResolvedTarget()
+            launch().use { scenario ->
+                await(scenario) {
+                    val job = PcView::class.java.getDeclaredField("backgroundLoadJob")
+                        .apply { isAccessible = true }.get(it) as? kotlinx.coroutines.Job
+                    job?.isCompleted == true && rear(backdrop(it)).isAttachedToWindow &&
+                        rear(backdrop(it)).width > 0
+                }
+                scenario.onActivity {
+                    assertSame(BackgroundSource.Local, BackgroundSource.current(it))
+                    assertDefaultBackground(it)
+                    it.openSettingsPage()
+                    assertDefaultBackground(it)
+                    assertTrue(it.handleSettingsPageBack())
+                    BackgroundSource.setActive(it, BackgroundSource.None)
+                }
+                await(scenario) { !rear(backdrop(it)).isAttachedToWindow }
+            }
+        } finally { file.delete() }
+    }
+
+    @Test fun localImageLoadsIntoTheSameRearLayerAndNoneRemovesIt() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val file = java.io.File(context.cacheDir, "valid-background-source.png")
+        val bitmap = android.graphics.Bitmap.createBitmap(64, 64,
+            android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.CYAN) }
+        try {
+            file.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            androidx.preference.PreferenceManager.getDefaultSharedPreferences(context).edit()
+                .putString(BackgroundSource.KEY_SOURCE, BackgroundSource.Local.prefValue)
+                .putString(BackgroundSource.KEY_LOCAL_PATH, file.absolutePath)
+                .putBoolean(BackgroundSource.KEY_DIALOG_SHOWN, true).commit()
+            BackgroundSource.invalidateResolvedTarget()
+            launch().use { scenario ->
+                await(scenario) {
+                    backdrop(it).hasImage() && rear(backdrop(it)).isAttachedToWindow &&
+                        rear(backdrop(it)).width > 0
+                }
+                scenario.onActivity {
+                    val view = rear(backdrop(it))
+                    val actual = android.graphics.Bitmap.createBitmap(view.width, view.height,
+                        android.graphics.Bitmap.Config.ARGB_8888)
+                    try {
+                        view.invalidate()
+                        view.draw(android.graphics.Canvas(actual))
+                        assertEquals("Local image must replace the default in the rear layer",
+                            android.graphics.Color.CYAN, actual.getPixel(view.width / 2, view.height / 2))
+                        assertNull(it.findViewById<ImageView>(R.id.pcBackgroundImage).drawable)
+                    } finally { actual.recycle() }
+                    BackgroundSource.setActive(it, BackgroundSource.None)
+                }
+                await(scenario) { !rear(backdrop(it)).isAttachedToWindow && !backdrop(it).hasImage() }
+                scenario.onActivity { BackgroundSource.setActive(it, BackgroundSource.Auto) }
+                await(scenario) { rear(backdrop(it)).isAttachedToWindow && rear(backdrop(it)).width > 0 }
+                scenario.onActivity { assertDefaultBackground(it) }
+            }
+        } finally {
+            bitmap.recycle()
+            file.delete()
+        }
+    }
+
+    @Test fun transparentImagePixelsDoNotActLikeTheNoneSource() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        BackgroundSource.setActive(context, BackgroundSource.Auto)
+        val bitmap = android.graphics.Bitmap.createBitmap(64, 64,
+            android.graphics.Bitmap.Config.ARGB_8888)
+        try {
+            launch().use { scenario ->
+                await(scenario) { rear(backdrop(it)).isAttachedToWindow && rear(backdrop(it)).width > 0 }
+                scenario.onActivity {
+                    assertTrue(backdrop(it).show(bitmap))
+                    val view = rear(backdrop(it))
+                    val pixels = android.graphics.Bitmap.createBitmap(view.width, view.height,
+                        android.graphics.Bitmap.Config.ARGB_8888)
+                    try {
+                        view.invalidate()
+                        view.draw(android.graphics.Canvas(pixels))
+                        assertEquals(255, android.graphics.Color.alpha(
+                            pixels.getPixel(view.width / 2, view.height / 2)))
+                        assertTrue(android.graphics.Color.alpha(
+                            pixels.getPixel(0, view.height / 2)) <= 5)
+                    } finally { pixels.recycle() }
+                }
+            }
+        } finally { bitmap.recycle() }
     }
 
     @Test fun sharedRearImagePreservesEachPageTreatmentAndInputOwnership() {

@@ -12,6 +12,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
@@ -21,6 +22,8 @@ import android.view.WindowManager
 import android.widget.ImageView
 import com.limelight.LimeLog
 import com.limelight.R
+import com.limelight.preferences.BackgroundSource
+import com.limelight.ui.PixelMapBackgroundDrawable
 import com.limelight.ui.WindowBackgroundBlurController
 import com.pico.spatial.core.platform.SpatialBuild
 
@@ -34,6 +37,8 @@ class SpatialBrowseBackdrop(private val activity: Activity) {
     private var settingsVisible = false
     private var running = true
     private var source: Bitmap? = null
+    private var noBackground = false
+    private var defaultBackground: Drawable? = null
     private val windowBlur = WindowBackgroundBlurController(activity) {
         if (settingsVisible && running) getBackgroundBlurRadius() else 0
     }
@@ -47,10 +52,42 @@ class SpatialBrowseBackdrop(private val activity: Activity) {
         NativeSpatialWindows.applyBrowseWindow(activity)
         this.image = image
         root = activity.findViewById(R.id.pcViewRootLayout)
-        // Page transparency and material must also survive an empty/failed source.
+        if (defaultBackground is PixelMapBackgroundDrawable) {
+            setDefaultBackground(PixelMapBackgroundDrawable(activity))
+        }
+        // Only the explicit None source exposes the space behind the page.
         applyPage()
         decor.removeOnLayoutChangeListener(layoutListener)
         decor.addOnLayoutChangeListener(layoutListener)
+    }
+
+    fun prepare(source: BackgroundSource) {
+        if (!SpatialBuild.isSpatialPlatform()) return
+        noBackground = source === BackgroundSource.None
+        if (noBackground) {
+            clear()
+        } else {
+            setDefaultBackground(PixelMapBackgroundDrawable(activity))
+            applyPage()
+            syncWindow()
+        }
+    }
+
+    fun show(drawable: Drawable): Boolean {
+        if (!SpatialBuild.isSpatialPlatform()) return false
+        noBackground = false
+        source = null
+        rear.resetShader()
+        setDefaultBackground(drawable)
+        applyPage()
+        syncWindow()
+        return true
+    }
+
+    private fun setDefaultBackground(drawable: Drawable?) {
+        defaultBackground?.callback = null
+        defaultBackground = drawable
+        drawable?.callback = rear
     }
 
     fun show(bitmap: Bitmap): Boolean {
@@ -105,7 +142,7 @@ class SpatialBrowseBackdrop(private val activity: Activity) {
         if (!running || !decor.isAttachedToWindow ||
             activity.isFinishing || activity.isDestroyed || decor.width <= 0 || decor.height <= 0) return
         windowBlur.update()
-        if (!hasImage()) {
+        if (!hasImage() && defaultBackground == null) {
             removeRear()
             return
         }
@@ -132,6 +169,7 @@ class SpatialBrowseBackdrop(private val activity: Activity) {
                 NativeSpatialWindows.applyBackdrop(next, backOffset, activity)
                 activity.windowManager.addView(rear, next)
                 params = next
+                pageTreatment.invalidateSelf()
             } else if (current.width != width || current.height != height) {
                 current.width = width
                 current.height = height
@@ -139,7 +177,7 @@ class SpatialBrowseBackdrop(private val activity: Activity) {
             }
         } catch (error: RuntimeException) {
             LimeLog.warning("Spatial background unavailable: ${error.message}")
-            clear()
+            removeRear()
         }
     }
 
@@ -159,6 +197,7 @@ class SpatialBrowseBackdrop(private val activity: Activity) {
             }
         }
         params = null
+        pageTreatment.invalidateSelf()
     }
 
     fun clear() {
@@ -168,11 +207,18 @@ class SpatialBrowseBackdrop(private val activity: Activity) {
         removeRear()
         rear.resetShader()
         source = null
+        setDefaultBackground(if (noBackground) null else PixelMapBackgroundDrawable(activity))
         applyPage()
+        syncWindow()
     }
 
     private inner class BackdropView : View(activity) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private val fadePaint = Paint().apply {
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+        }
+        private var fadeWidth = 0
+        private var fadeHeight = 0
         private var shaderBitmap: Bitmap? = null
         private var shaderWidth = 0
         private var shaderHeight = 0
@@ -183,8 +229,25 @@ class SpatialBrowseBackdrop(private val activity: Activity) {
             shaderBitmap = null
         }
 
+        override fun verifyDrawable(who: Drawable): Boolean =
+            who === defaultBackground || super.verifyDrawable(who)
+
         override fun onDraw(canvas: Canvas) {
-            val bitmap = source?.takeUnless { it.isRecycled } ?: return
+            val bitmap = source?.takeUnless { it.isRecycled }
+            if (bitmap == null) {
+                val drawable = defaultBackground ?: return
+                if (width != fadeWidth || height != fadeHeight) {
+                    fadePaint.shader = fadeShader()
+                    fadeWidth = width
+                    fadeHeight = height
+                }
+                val saved = canvas.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
+                drawable.setBounds(0, 0, width, height)
+                drawable.draw(canvas)
+                canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fadePaint)
+                canvas.restoreToCount(saved)
+                return
+            }
             if (bitmap !== shaderBitmap || width != shaderWidth || height != shaderHeight) {
                 updateShader(bitmap)
             }
@@ -196,7 +259,17 @@ class SpatialBrowseBackdrop(private val activity: Activity) {
             // Apply ImageView.CENTER_CROP to the entire rear image bounds.
             // Fitting only the client rectangle leaves the fade ring outside
             // the bitmap, where CLAMP repeats an edge row/column into a streak.
-            val imageShader = centerCropShader(bitmap, width, height)
+            // An image with transparent pixels must not act like the None source.
+            val imageShader = ComposeShader(
+                LinearGradient(0f, 0f, 1f, 1f, Color.BLACK, Color.BLACK, Shader.TileMode.CLAMP),
+                centerCropShader(bitmap, width, height), PorterDuff.Mode.SRC_OVER)
+            paint.shader = ComposeShader(imageShader, fadeShader(), PorterDuff.Mode.DST_IN)
+            shaderBitmap = bitmap
+            shaderWidth = width
+            shaderHeight = height
+        }
+
+        private fun fadeShader(): Shader {
             val colors = intArrayOf(Color.TRANSPARENT, Color.WHITE, Color.WHITE, Color.TRANSPARENT)
             val horizontal = LinearGradient(0f, 0f, width.toFloat(), 0f, colors,
                 floatArrayOf(0f, ring.toFloat() / width, 1f - ring.toFloat() / width, 1f),
@@ -204,11 +277,7 @@ class SpatialBrowseBackdrop(private val activity: Activity) {
             val vertical = LinearGradient(0f, 0f, 0f, height.toFloat(), colors,
                 floatArrayOf(0f, ring.toFloat() / height, 1f - ring.toFloat() / height, 1f),
                 Shader.TileMode.CLAMP)
-            val fade = ComposeShader(horizontal, vertical, PorterDuff.Mode.DST_IN)
-            paint.shader = ComposeShader(imageShader, fade, PorterDuff.Mode.DST_IN)
-            shaderBitmap = bitmap
-            shaderWidth = width
-            shaderHeight = height
+            return ComposeShader(horizontal, vertical, PorterDuff.Mode.DST_IN)
         }
     }
 
@@ -223,7 +292,10 @@ class SpatialBrowseBackdrop(private val activity: Activity) {
             // blur. Its shade exists independently of bitmap availability;
             // settings keeps its original translucent tint, including without a photo.
             paint.color = Color.BLACK
-            paint.alpha = if (settingsVisible) 0 else 120 * drawableAlpha / 255
+            // Retain an opaque backing until the rear window is attached (or
+            // if attachment fails); only an explicit None may reveal the space.
+            paint.alpha = if (!noBackground && params == null) drawableAlpha
+                else if (settingsVisible) 0 else 120 * drawableAlpha / 255
             rectangle.set(bounds)
             val corner = 32 * activity.resources.displayMetrics.density
             canvas.drawRoundRect(rectangle, corner, corner, paint)

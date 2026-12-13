@@ -99,6 +99,7 @@ import com.limelight.utils.SpinnerDialog
 import com.limelight.utils.UiHelper
 import com.limelight.utils.UpdateManager
 import com.squareup.seismic.ShakeDetector
+import androidx.core.view.doOnAttach
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -1044,6 +1045,7 @@ class PcView : PcViewActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
         val source = resolved.source
         val target = resolved.target
         lastBackgroundSource = source
+        browseBackdrop.prepare(source)
         val guarded = PipwImages.handles(resolved)
         val hadPipwBackground = pipwBackgroundLease != null
         if (!guarded || pipwBackgroundLease?.key != resolved.cacheKey) {
@@ -1057,12 +1059,13 @@ class PcView : PcViewActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
         }
 
         if (target == null) {
-            backgroundImageView?.setImageDrawable(
-                if (SpatialPresentation.isEnabled(this)) null else when (source) {
-                    BackgroundSource.Auto, BackgroundSource.Api -> PixelMapBackgroundDrawable(this)
-                    else -> null
-                }
-            )
+            val drawable = when (source) {
+                BackgroundSource.Auto, BackgroundSource.Api -> PixelMapBackgroundDrawable(this)
+                else -> null
+            }
+            if (drawable == null || !browseBackdrop.show(drawable)) {
+                backgroundImageView?.setImageDrawable(drawable)
+            }
             BgAccent.clear(this)
             refreshBackgroundAccent(BgAccent.NO_BUCKET)
             return
@@ -1317,7 +1320,7 @@ class PcView : PcViewActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
      *   is skipped (idempotent).
      */
     private fun maybeShowBackgroundSourceDialog() {
-        if (BackgroundSource.isDialogShown(this)) return
+        if (backgroundSourceDialogShowing || BackgroundSource.isDialogShown(this)) return
 
         // Running current() also runs the legacy migration once, so after this
         // call `background_source` is authoritative.
@@ -1330,6 +1333,16 @@ class PcView : PcViewActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
         }
         if (BackgroundSource.isTvDevice(this)) {
             BackgroundSource.setActive(this, BackgroundSource.Auto)
+            return
+        }
+        // A Spatial nested dialog needs the host window token. onCreate can
+        // reach this picker before the main window has been attached.
+        if (SpatialPresentation.isEnabled(this) && !window.decorView.isAttachedToWindow) {
+            window.decorView.doOnAttach { view ->
+                view.post {
+                    if (!isFinishing && !isDestroyed) maybeShowBackgroundSourceDialog()
+                }
+            }
             return
         }
 
@@ -1666,9 +1679,15 @@ class PcView : PcViewActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
         val prefs = PreferenceManager.getDefaultSharedPreferences(this)
         backgroundPrefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             when (key) {
-                BackgroundSource.KEY_SOURCE,
-                BackgroundSource.KEY_API_URL,
-                BackgroundSource.KEY_LOCAL_PATH -> loadBackgroundImage()
+                BackgroundSource.KEY_SOURCE -> loadBackgroundImage()
+                BackgroundSource.KEY_API_URL -> {
+                    if (!SpatialPresentation.isEnabled(this) ||
+                        BackgroundSource.current(this) === BackgroundSource.Api) loadBackgroundImage()
+                }
+                BackgroundSource.KEY_LOCAL_PATH -> {
+                    if (!SpatialPresentation.isEnabled(this) ||
+                        BackgroundSource.current(this) === BackgroundSource.Local) loadBackgroundImage()
+                }
             }
         }
         prefs.registerOnSharedPreferenceChangeListener(backgroundPrefsListener)

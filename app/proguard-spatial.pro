@@ -8,8 +8,13 @@
 -keep class com.limelight.spatial.NativeSpatialWindows { *; }
 -keep class com.limelight.spatial.SpatialBrowseBackdrop { *; }
 -keep class com.limelight.spatial.SpatialBrowseBackdrop$* { *; }
+# Background-source regressions exercise the upstream model across APKs.
+-keep class com.limelight.preferences.BackgroundSource { *; }
+-keep class com.limelight.preferences.BackgroundSource$* { *; }
+-keep class com.limelight.ui.PixelMapBackgroundDrawable { *; }
 -keepclassmembers class com.limelight.PcView {
     private com.limelight.spatial.SpatialBrowseBackdrop getBrowseBackdrop();
+    private kotlinx.coroutines.Job backgroundLoadJob;
 }
 # The SDK alignment value class requires the JVM constructor bridge.
 -keep class com.pico.spatial.ui.foundation.window.AugmentProperties { *; }
