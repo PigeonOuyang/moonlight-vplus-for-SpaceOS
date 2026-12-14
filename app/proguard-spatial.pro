@@ -4,6 +4,19 @@
 -keep class com.limelight.spatial.SpatialPlatform { public *; }
 -keep class com.limelight.spatial.SpatialStreamControlBar { *; }
 -keep class com.limelight.spatial.SpatialStreamControlBar$* { *; }
+# Audio-haptics regressions bind a recording SDK driver across the APK boundary.
+-keep class com.limelight.spatial.PicoControllerAudioHaptics { *; }
+-keep class com.limelight.spatial.PicoHapticBuffer** { *; }
+-keep class com.limelight.spatial.PicoPhfSession { *; }
+-keep class com.limelight.spatial.PicoHapticEnvelope** { *; }
+-keep class com.limelight.spatial.PicoAdaptiveHapticTransport { *; }
+-keep interface com.limelight.spatial.PicoPhfApi { *; }
+-keep interface com.limelight.spatial.PicoHapticTransport { *; }
+# Legacy XML/ComposeView hosting creates this SDK implementation reflectively.
+-keep class com.pico.spatial.ui.platform.SpatialHandControllerHapticImpl { *; }
+-keep class com.limelight.binding.audio.ControllerAudioHapticsOutput { *; }
+-keep class com.limelight.binding.audio.AudioVibrationService { *; }
+-keep class com.moonlight.haptics.HapticFrame { *; }
 # Stream control regressions read the active menu's segments and submenu identity.
 -keep class com.limelight.gamemenu.GameMenuComposeUiState { *; }
 -keep class com.limelight.gamemenu.GameMenuPageLayout { *; }

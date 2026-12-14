@@ -183,6 +183,9 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
     private lateinit var remoteImeController: RemoteImeController
     @Volatile private var destroying = false
     private var audioVibrationService: AudioVibrationService? = null
+    internal var spatialAudioHaptics: com.limelight.binding.audio.ControllerAudioHapticsOutput =
+        com.limelight.binding.audio.ControllerAudioHapticsOutput.None
+        private set
     private var appliedAudioHapticsSettings: AudioHapticsSettings? = null
 
     interface PerformanceInfoDisplay {
@@ -557,6 +560,7 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
 
         jitterMonitorManager = JitterMonitorManager(this, prefConfig)
         jitterMonitorManager?.initialize()
+        spatialAudioHaptics = com.limelight.spatial.SpatialAudioHaptics.create()
         spatialStreamControls = com.limelight.spatial.SpatialStreamControlBar.attach(this)
 
         inputCaptureProvider = InputCaptureManager.getInputCaptureProvider(this, this)
@@ -624,7 +628,7 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         keyboardInputHandler = KeyboardInputHandler(this)
         keyboardInputHandler.keyboardTranslator = KeyboardTranslator()
 
-        audioVibrationService = AudioVibrationService(this)
+        audioVibrationService = AudioVibrationService(this, spatialAudioHaptics)
         audioVibrationService?.controllerHandler = controllerHandler
         bindAudioHapticsTouchArbitration()
         audioVibrationService?.detachSystemAudioHaptics = {
@@ -2187,6 +2191,7 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
 
     override fun onDestroy() {
         destroying = true
+        spatialAudioHaptics.close()
         spatialStreamControls?.close()
         spatialStreamControls = null
         crownInputDialog?.dismiss()
@@ -2335,6 +2340,7 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
     }
 
     private fun updateAudioHapticsRuntimeEnabled(foreground: Boolean) {
+        audioVibrationService?.setForeground(foreground)
         val featureEnabled = foreground && prefConfig.enableAudioVibration
         MoonBridge.setAudioHapticsOutputEnabled(featureEnabled)
     }
@@ -3049,6 +3055,7 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
     override fun connectionStarted() {
         runOnUiThread {
             if (destroying || isFinishing || !onConnectionEstablished()) return@runOnUiThread
+            audioVibrationService?.setForeground(streamInForeground)
             remoteImeController.resetSession()
             connectionCallbackHandler.connectionStarted()
             restoreCrownAiProfile()

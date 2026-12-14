@@ -17,7 +17,10 @@ import com.moonlight.haptics.android.NativeHapticsSession
  * applies user routing and strength, then sends it to the SDK's Android renderer
  * and the controller rumble mixer.
  */
-class AudioVibrationService(context: Context) {
+class AudioVibrationService(
+    context: Context,
+    private val platformDevice: ControllerAudioHapticsOutput = ControllerAudioHapticsOutput.None
+) {
 
     private data class RuntimeSettings(
         val enabled: Boolean,
@@ -40,6 +43,8 @@ class AudioVibrationService(context: Context) {
     @Volatile
     private var isSystemAudioCoupledDeviceActive = false
     private var isGamepadRumbling = false
+    @Volatile private var foreground = true
+    private val platformOutputLock = Any()
     private val deviceVibratorOwnershipLock = Any()
     private var deviceVibratorOwner: ControllerHandler? = null
     private var systemAudioHapticsDetachedForTouch = false
@@ -110,7 +115,10 @@ class AudioVibrationService(context: Context) {
             nativeSession.setSensitivity(onsetSensitivity)
             nativeSession.setScene(updated.sceneMode)
         }
-        runtimeSettings = updated
+        synchronized(platformOutputLock) {
+            runtimeSettings = updated
+            syncPlatformDeviceRoute(updated)
+        }
         if (updated.enabled != previous.enabled ||
             updated.vibrationMode != previous.vibrationMode ||
             updated.sceneMode != previous.sceneMode
@@ -134,6 +142,7 @@ class AudioVibrationService(context: Context) {
     private fun handleHapticFrame(frame: HapticFrame) {
         val settings = runtimeSettings
         if (!settings.enabled || frame.timestampUs < lastHapticTimestampUs) return
+        synchronized(platformOutputLock) { syncPlatformDeviceRoute(settings) }
         lastHapticTimestampUs = frame.timestampUs
 
         val activeScene = frame.activeScene.takeIf { it in SCENE_GAME..SCENE_AUTO }
@@ -144,6 +153,7 @@ class AudioVibrationService(context: Context) {
         val shouldStop = frame.hasFlag(HapticFrame.FLAG_STOP)
         val isMusic = activeScene == SCENE_MUSIC
         if (shouldStop) {
+            platformDevice.stop()
             stopSdkOutput()
             if (!hasTransient) return
         }
@@ -208,6 +218,16 @@ class AudioVibrationService(context: Context) {
         } else {
             continuous
         }
+        if (shouldVibrateDevice(settings.vibrationMode)) {
+            synchronized(platformOutputLock) {
+                if (runtimeSettings === settings && foreground) {
+                    platformDevice.submit(frame.copy(
+                        continuousAmplitude = continuous,
+                        transientAmplitude = transient
+                    ))
+                }
+            }
+        }
         // Transient device floors are applied inside the SDK renderer. Do not
         // discard a valid portable transient before it reaches that policy.
         if (!hasTransient && selectedAmplitude < MIN_IR_AMPLITUDE) {
@@ -216,6 +236,7 @@ class AudioVibrationService(context: Context) {
         }
 
         val deviceOutputReady = shouldVibrateDevice(settings.vibrationMode) &&
+            !platformDevice.available &&
             !isSystemAudioCoupledDeviceActive &&
             !deviceOutputSuspendedForTouch &&
             claimDeviceVibratorBeforeAudioOutput()
@@ -274,6 +295,7 @@ class AudioVibrationService(context: Context) {
     }
 
     fun stop() {
+        setForeground(false)
         detachSystemAudioHapticsForStream()
         nativeSession.stop()
         sdkDeviceRenderer.clearAudioPresentationClock()
@@ -314,8 +336,25 @@ class AudioVibrationService(context: Context) {
         syncDeviceVibratorOwnership()
     }
 
+    /** Fences queued platform output before pause, reconnect or destruction. */
+    fun setForeground(active: Boolean) {
+        synchronized(platformOutputLock) {
+            foreground = active
+            syncPlatformDeviceRoute(runtimeSettings)
+        }
+    }
+
+    /** Auto follows external gamepad arrival/removal without changing its original route. */
+    private fun syncPlatformDeviceRoute(settings: RuntimeSettings) {
+        if (runtimeSettings === settings) {
+            platformDevice.setEnabled(foreground && settings.enabled &&
+                shouldVibrateDevice(settings.vibrationMode))
+        }
+    }
+
     /** True when Android's system audio-coupled backend should own the phone motor. */
     fun wantsSystemAudioCoupledDeviceHaptics(): Boolean {
+        if (platformDevice.available) return false
         val settings = runtimeSettings
         return shouldRequestSystemAudioCoupledHaptics(
             settings.enabled,
@@ -350,6 +389,10 @@ class AudioVibrationService(context: Context) {
             systemNanoTime,
             sampleRate
         )
+        synchronized(platformOutputLock) {
+            syncPlatformDeviceRoute(runtimeSettings)
+            platformDevice.updateAudioPresentationClock(framePosition, systemNanoTime, sampleRate)
+        }
         if (framePosition >= 0L && sampleRate > 0) {
             val nowMs = SystemClock.elapsedRealtime()
             if (nowMs - lastControllerWatchdogRefreshMs >= CONTROLLER_WATCHDOG_REFRESH_MS) {
@@ -366,6 +409,7 @@ class AudioVibrationService(context: Context) {
         stopAll()
         sdkDeviceRenderer.close()
         nativeSession.close()
+        platformDevice.close()
     }
 
     // ==================== Routing ====================
@@ -387,6 +431,7 @@ class AudioVibrationService(context: Context) {
     // ==================== Stop ====================
 
     private fun stopAll() {
+        platformDevice.stop()
         deviceOutputSuspendedForTouch = false
         systemAudioHapticsDetachedForTouch = false
         sdkDeviceRenderer.stop()

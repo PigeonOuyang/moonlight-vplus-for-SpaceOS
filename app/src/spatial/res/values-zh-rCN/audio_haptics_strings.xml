@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="summary_checkbox_audio_vibration">根据音频事件生成振动。设备输出将左右声道分别映射到左右 PICO 手柄，同时保留外接手柄的音频振动支持。请使用手柄交互，并开启系统的手柄振动设置。</string>
+    <string name="summary_list_audio_vibration_mode">设备使用 PICO 手柄，手柄使用外接手柄；自动优先支持振动的外接手柄，没有时使用 PICO 手柄；两者同时输出。</string>
+    <string name="audio_vibration_route_device">仅 PICO 手柄</string>
+    <string name="audio_vibration_route_gamepad">仅外接手柄</string>
+    <string name="audio_vibration_route_both">PICO 和外接手柄</string>
+    <string name="game_menu_audio_haptics_route_device_short">PICO</string>
+    <string name="game_menu_audio_haptics_route_gamepad_short">外接手柄</string>
+</resources>
