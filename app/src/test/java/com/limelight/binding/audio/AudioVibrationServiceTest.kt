@@ -5,6 +5,26 @@ import org.junit.Test
 
 class AudioVibrationServiceTest {
     @Test
+    fun deviceAndExternalGamepadRemainSeparateForAllModes() {
+        // Spatial replaces only Device with the two Pico controllers.
+        // The presence of Pico must never count as an external gamepad.
+        for (hasExternal in listOf(false, true)) {
+            val expected = mapOf(
+                AudioVibrationService.MODE_DEVICE_ONLY to (true to false),
+                AudioVibrationService.MODE_GAMEPAD_ONLY to (false to hasExternal),
+                AudioVibrationService.MODE_BOTH to (true to hasExternal),
+                AudioVibrationService.MODE_AUTO to (!hasExternal to hasExternal)
+            )
+            expected.forEach { (mode, routes) ->
+                assertEquals("$mode device/Pico route with external=$hasExternal", routes.first,
+                    AudioVibrationService.shouldRouteAudioToDevice(mode, hasExternal))
+                assertEquals("$mode external route with external=$hasExternal", routes.second,
+                    AudioVibrationService.shouldRouteAudioToGamepad(mode, hasExternal))
+            }
+        }
+    }
+
+    @Test
     fun gamepadOnlyNeverFallsBackToDevice() {
         assertEquals(
             false,
