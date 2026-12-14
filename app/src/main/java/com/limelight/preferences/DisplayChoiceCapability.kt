@@ -3,6 +3,7 @@ package com.limelight.preferences
 import android.content.Context
 import android.os.Build
 import android.view.Display
+import com.limelight.R
 import com.limelight.binding.video.MediaCodecHelper
 import kotlin.math.max
 import kotlin.math.min
@@ -28,6 +29,14 @@ internal data class DisplayChoiceLimits(
         if (!maxRefreshRate.isFinite() || maxRefreshRate <= 0f) return false
         return fps.toFloat() > maxRefreshRate + 3f
     }
+
+    /** Current PICO windows run at 90 Hz: 60 FPS cannot use equal refresh intervals. */
+    fun frameRateWarning(value: String, spatialWindow: Boolean): Int? =
+        if (spatialWindow) {
+            R.string.display_frame_rate_uneven_cadence.takeIf { value.toIntOrNull() == 60 }
+        } else {
+            R.string.display_frame_rate_above_refresh_rate.takeIf { exceedsRefreshRate(value) }
+        }
 
     companion object {
         fun from(context: Context, display: Display): DisplayChoiceLimits {

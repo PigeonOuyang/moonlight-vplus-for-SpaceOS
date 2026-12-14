@@ -83,6 +83,7 @@ import com.bumptech.glide.signature.ObjectKey
 import com.limelight.services.KeyboardAccessibilityEnabler
 import com.limelight.ui.SettingsActivityBase
 import com.limelight.spatial.SpatialPresentation
+import com.limelight.spatial.SpatialPlatform
 import android.widget.FrameLayout
 import com.limelight.ui.UiDismissKeyHandler
 import com.limelight.ui.showAppInfoSheet
@@ -1602,9 +1603,6 @@ open class StreamSettings : SettingsActivityBase() {
 
         private fun replaceSavedResolutionEntries() {
             val pref = findPreference<DisplayChoicePreference>(PreferenceConfiguration.RESOLUTION_PREF_STRING)!!
-            val labels = DisplayChoiceLists.labelLookup(
-                resources, R.array.resolution_names, R.array.resolution_values
-            )
             val saved = savedSelection(pref, PreferenceConfiguration.DEFAULT_RESOLUTION)
             val displayNative = DisplayChoiceLists.nativeSize(requireActivity(), getTargetDisplay())
             val storedValues = DisplayChoiceLists.resolutionStoreValues(requireActivity())
@@ -1615,7 +1613,7 @@ open class StreamSettings : SettingsActivityBase() {
             val choiceLabels = choiceValues.map { value ->
                 when {
                     value == PreferenceConfiguration.RES_NATIVE -> getString(R.string.resolution_prefix_native)
-                    else -> labels[value] ?: value.replace("x", "×")
+                    else -> prettyResolution(value)
                 }
             }
             val subs = choiceValues.map { value ->
@@ -1624,8 +1622,6 @@ open class StreamSettings : SettingsActivityBase() {
                     getString(R.string.display_native_resolution_description, size)
                 } else if (value == saved && value !in storedValues) {
                     getString(R.string.display_resolution_current_not_saved)
-                } else if (value in labels) {
-                    value.replace("x", "×")
                 } else {
                     null
                 }
@@ -1665,17 +1661,14 @@ open class StreamSettings : SettingsActivityBase() {
 
         private fun replaceSavedFrameRateEntries() {
             val pref = findPreference<DisplayChoicePreference>(PreferenceConfiguration.FPS_PREF_STRING)!!
-            val limits = displayLimits()
             val saved = savedSelection(pref, PreferenceConfiguration.DEFAULT_FPS)
             val choiceValues = DisplayChoiceLists.frameRateValues(
-                resources.getStringArray(R.array.fps_values).toList(),
-                limits.maxRefreshRate,
-                listOf(saved)
+                resources.getStringArray(R.array.fps_values).toList()
             )
             pref.replaceChoices(
                 choiceValues.map { value ->
                     val label = "$value ${getString(R.string.fps_suffix_fps)}"
-                    if (limits.exceedsRefreshRate(value)) {
+                    if (frameRateWarning(value) != null) {
                         "$label ${getString(R.string.display_frame_rate_above_refresh_rate_marker)}"
                     } else label
                 },
@@ -1687,16 +1680,14 @@ open class StreamSettings : SettingsActivityBase() {
 
         private fun openCustomFrameRatesEditor(pref: DisplayChoicePreference, restoreHardwareFocus: Boolean) {
             val context = requireContext()
-            val saved = savedSelection(pref, PreferenceConfiguration.DEFAULT_FPS)
             val favorites = CustomFrameRatesStore.loadFavorites(context)
             val allFrameRates = DisplayChoiceLists.frameRateValues(
-                resources.getStringArray(R.array.fps_values).toList(),
-                displayLimits().maxRefreshRate,
-                listOf(saved)
+                resources.getStringArray(R.array.fps_values).toList()
             )
             customFrameRatesDialog = CustomFrameRatesDialog.show(
                 context,
                 frameRates = allFrameRates,
+                emphasizedFrameRates = allFrameRates.filter { frameRateWarning(it) != null }.toSet(),
                 initialSelected = favorites?.takeIf { it.isNotEmpty() } ?: allFrameRates.toSet(),
                 onCommit = { selected ->
                     // 全选或全不选都等同于未配置(清除),游戏菜单展示全部
@@ -1725,6 +1716,10 @@ open class StreamSettings : SettingsActivityBase() {
             initialActionId: Int? = null,
             openedWithHardwareFocus: Boolean = listView?.isInTouchMode == false
         ) {
+            if (pref.key == PreferenceConfiguration.RESOLUTION_PREF_STRING && pref is DisplayChoicePreference) {
+                showResolutionChoiceSheet(pref, initialActionId, openedWithHardwareFocus)
+                return
+            }
             val entries = pref.entries ?: return
             val values = pref.entryValues?.map(CharSequence::toString) ?: return
             if (entries.size != values.size) return
@@ -1745,7 +1740,7 @@ open class StreamSettings : SettingsActivityBase() {
                     enabled = enabled,
                     checked = value == pref.value,
                     emphasized = pref.key == PreferenceConfiguration.FPS_PREF_STRING &&
-                        displayLimits().exceedsRefreshRate(value),
+                        frameRateWarning(value) != null,
                     iconRes = (pref as? IconListPreference)?.entryIcons?.getOrNull(index)?.takeIf { it != 0 }
                         ?: if (screenDescriptions != null) value.toIntOrNull()?.let(::screenCombinationModeIconRes) else null
                 )
@@ -1793,6 +1788,70 @@ open class StreamSettings : SettingsActivityBase() {
                         }
                     },
                     onDismiss = { action -> selectedAction = action; dismissed() }
+                )
+            }
+        }
+
+        private fun showResolutionChoiceSheet(
+            pref: DisplayChoicePreference,
+            initialActionId: Int?,
+            openedWithHardwareFocus: Boolean
+        ) {
+            val values = pref.entryValues?.map(CharSequence::toString) ?: return
+            val entries = pref.entries ?: return
+            if (entries.size != values.size) return
+            val groups = ResolutionMenuGroups.from(values)
+            fun sizeAction(value: String): AppActionSheet.Action {
+                val index = values.indexOf(value)
+                val enabled = value in pref.enabledValues
+                return AppActionSheet.Action(
+                    id = index, title = entries[index],
+                    description = listOfNotNull(pref.descriptionFor(value),
+                        if (enabled) null else getString(R.string.display_choice_unavailable))
+                        .joinToString(" · ").ifBlank { null },
+                    checked = value == pref.value, enabled = enabled
+                )
+            }
+            val sections = groups.mapIndexed { index, candidate ->
+                AppActionSheet.Section(
+                    header = AppActionSheet.Action(
+                        id = values.size + index, title = candidate.label,
+                        enabled = candidate.values.any { it in pref.enabledValues }
+                    ),
+                    actions = candidate.values.map(::sizeAction)
+                )
+            }
+            val footerActions = values.filter { it == PreferenceConfiguration.RES_NATIVE }.map(::sizeAction) +
+                listOfNotNull(pref.actionLabel?.let {
+                    AppActionSheet.Action(MANAGE_DISPLAY_RESOLUTIONS_ACTION, it,
+                        sectionStart = true, opensSubmenu = true)
+                })
+            var selectedAction: AppActionSheet.Action? = null
+            showSettingsChoiceDialog(pref, openedWithHardwareFocus, restoreOnDismiss = {
+                selectedAction?.id != MANAGE_DISPLAY_RESOLUTIONS_ACTION
+            }) { hasHardwareInput, dismissed ->
+                AppActionSheet.showExpandable(requireContext(),
+                    title = pref.title ?: "", sections = sections, footerActions = footerActions,
+                    initialActionId = initialActionId ?: values.indexOf(pref.value).takeIf { it >= 0 },
+                    onAction = { action ->
+                        if (!settingsChoiceViewDestroyed) {
+                            when {
+                                action.id == MANAGE_DISPLAY_RESOLUTIONS_ACTION ->
+                                    openCustomResolutionsEditor(pref, hasHardwareInput())
+                                else -> values.getOrNull(action.id)?.let { value ->
+                                    if (pref.selectValue(value)) {
+                                        replaceSavedResolutionEntries()
+                                        visibilityController.refreshSearch()
+                                        refreshSearchPresentation()
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    onDismiss = { action ->
+                        selectedAction = action
+                        dismissed()
+                    }
                 )
             }
         }
@@ -1903,6 +1962,9 @@ open class StreamSettings : SettingsActivityBase() {
                 ?: DisplayChoiceLimits.from(requireActivity(), getTargetDisplay())
                     .also { cachedDisplayLimits = it }
         }
+
+        private fun frameRateWarning(value: String): Int? =
+            displayLimits().frameRateWarning(value, SpatialPlatform.isSpatialWindow(requireActivity()))
 
         private fun savedSelection(preference: DisplayChoicePreference, fallback: String): String {
             return preference.sharedPreferences?.getString(preference.key, null) ?: fallback
@@ -3868,9 +3930,8 @@ open class StreamSettings : SettingsActivityBase() {
                         // Write the new bitrate value
                         resetBitrateToDefault(prefs, null, valueStr)
 
-                        if (displayLimits().exceedsRefreshRate(valueStr)) {
-                            Toast.makeText(requireContext(), R.string.display_frame_rate_above_refresh_rate,
-                                Toast.LENGTH_LONG).show()
+                        frameRateWarning(valueStr)?.let {
+                            Toast.makeText(requireContext(), it, Toast.LENGTH_LONG).show()
                         }
 
                         // Allow the original preference change to take place

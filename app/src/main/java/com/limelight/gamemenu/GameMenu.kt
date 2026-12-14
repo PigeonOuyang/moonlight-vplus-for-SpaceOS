@@ -73,6 +73,7 @@ import com.limelight.nvstream.NvConnection
 import com.limelight.nvstream.http.NvApp
 import com.limelight.perfhud.PerfHudDensity
 import com.limelight.preferences.CustomFrameRatesStore
+import com.limelight.preferences.ResolutionMenuGroups
 import com.limelight.preferences.PerfOverlayDisplayItemsPreference
 import com.limelight.preferences.PreferenceConfiguration
 import com.limelight.preferences.TouchModePreset
@@ -1327,14 +1328,35 @@ class GameMenu(
 
     private fun showResolutionSheet() {
         val state = bitrateCardController.snapshot()
-        showDisplayChoiceSheet(
-            title = getString(R.string.title_resolution_list),
-            choices = state.resolutions,
-            onSelected = {
-                bitrateCardController.stageResolution(it.value)
-                bitrateCardController.applyDisplayDraft()
-            }
+        val choices = state.resolutions
+        val groups = ResolutionMenuGroups.from(choices.map { it.value })
+        fun choiceAction(choice: DisplayChoice): AppActionSheet.Action = AppActionSheet.Action(
+            id = choices.indexOf(choice), title = choice.label, description = choice.subLabel,
+            checked = choice.selected, enabled = choice.enabled
         )
+        val sections = groups.mapIndexed { index, candidate ->
+            AppActionSheet.Section(
+                header = AppActionSheet.Action(choices.size + index, candidate.label,
+                    enabled = choices.any { it.enabled && it.value in candidate.values }),
+                actions = candidate.values.mapNotNull { value ->
+                    choices.firstOrNull { it.value == value && it.enabled }?.let(::choiceAction)
+                }
+            )
+        }
+        registerChildDialog(AppActionSheet.showExpandable(
+            game,
+            title = getString(R.string.title_resolution_list),
+            supportingText = getString(R.string.display_settings_switch_hint),
+            sections = sections,
+            footerActions = choices.filter { it.value == PreferenceConfiguration.RES_NATIVE && it.enabled }.map(::choiceAction),
+            initialActionId = choices.indexOfFirst { it.selected }.takeIf { it >= 0 },
+            onAction = { action ->
+                choices.getOrNull(action.id)?.let {
+                    bitrateCardController.stageResolution(it.value)
+                    bitrateCardController.applyDisplayDraft()
+                }
+            }
+        ))
     }
 
     private fun showFrameRateSheet() {

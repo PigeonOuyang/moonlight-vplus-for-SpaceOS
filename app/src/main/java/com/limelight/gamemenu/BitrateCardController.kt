@@ -17,6 +17,7 @@ import com.limelight.preferences.PreferenceConfiguration
 import com.limelight.preferences.compactResolutionLabel
 import com.limelight.preferences.prettyResolution
 import com.limelight.preferences.ResolutionValidator
+import com.limelight.spatial.SpatialPlatform
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -287,11 +288,6 @@ internal class BitrateCardController(
     private val maxProgress = maxProgressFor(supportsExtendedBitrate)
     private val maxBitrateKbps = progressToBitrateKbps(maxProgress, maxProgress)
 
-    // 声明须早于 state:构造期的 createState 会读标签表与缓存字段
-    private val resolutionLabels: Map<String, String> by lazy {
-        DisplayChoiceLists.labelLookup(game.resources, R.array.resolution_names, R.array.resolution_values)
-    }
-
     // 设备能力与商店列表在一次会话内不变,缓存避免拖动滑条时逐帧重算
     private var cachedLimits: DisplayChoiceLimits? = null
     private var cachedNativeSize: Pair<Int, Int>? = null
@@ -417,14 +413,14 @@ internal class BitrateCardController(
             showBitrateToast(game.getString(R.string.config_save_failed))
             return false
         }
-        val warnAboutFrameRate = frameRateChanged && limits.exceedsRefreshRate(draft.frameRate)
+        val frameRateNotice = frameRateWarning(draft.frameRate).takeIf { frameRateChanged }
         // Keep the existing object: other stream components retain references to prefConfig.
         game.updateActiveBitrateInMemory(next.bitrate)
         DisplayReconnectSettings.capture(next).applyTo(game.prefConfig)
         appliedDraft = currentDraft()
         draft = appliedDraft
-        if (warnAboutFrameRate) {
-            Toast.makeText(game, R.string.display_frame_rate_above_refresh_rate, Toast.LENGTH_LONG).show()
+        if (frameRateNotice != null) {
+            Toast.makeText(game, frameRateNotice, Toast.LENGTH_LONG).show()
         }
         game.applyDisplaySettings(previous)
         return true
@@ -671,14 +667,13 @@ internal class BitrateCardController(
                     )
                     else -> DisplayChoice(
                         value = value,
-                        label = resolutionLabels[value]
-                            ?: compactResolutionLabel(value),
+                        label = prettyResolution(value),
                         selected = isSelected,
                         enabled = limits.supportsResolution(value),
                         subLabel = if (value !in storeValues) {
                             game.getString(R.string.display_resolution_current_not_saved)
                         } else {
-                            prettyResolution(value)
+                            null
                         }
                     )
                 }
@@ -718,14 +713,11 @@ internal class BitrateCardController(
     }
 
     private fun frameRateChoices(selected: String): List<DisplayChoice> {
-        val limits = displayChoiceLimits()
         val frameRates = DisplayChoiceLists.frameRateValues(
-            game.resources.getStringArray(R.array.fps_values).toList(),
-            limits.maxRefreshRate,
-            listOf(game.prefConfig.fps.toString(), selected)
+            game.resources.getStringArray(R.array.fps_values).toList()
         )
         return frameRates.map { value ->
-            val emphasized = limits.exceedsRefreshRate(value)
+            val emphasized = frameRateWarning(value) != null
             DisplayChoice(
                 value = value,
                 label = if (emphasized) {
@@ -748,6 +740,9 @@ internal class BitrateCardController(
         }
         return cachedLimits!!
     }
+
+    private fun frameRateWarning(value: String): Int? =
+        displayChoiceLimits().frameRateWarning(value, SpatialPlatform.isSpatialWindow(game))
 
     private fun showBitrateToast(message: String) {
         bitrateToast?.cancel()

@@ -283,18 +283,18 @@ class AppSettingsManager(private val context: Context) {
         settings.reverseResolution = false
         settings.rotableScreen = false
 
-        // Parse resolution string format "1920x1080"
-        val resolutionStr = settingsJson.optString("resolution", "1920x1080")
+        val resolutionStr = settingsJson.optString("resolution", PreferenceConfiguration.DEFAULT_RESOLUTION)
         val resolutionParts = resolutionStr.split("x")
         if (resolutionParts.size == 2) {
             settings.width = resolutionParts[0].toInt()
             settings.height = resolutionParts[1].toInt()
         } else {
-            settings.width = 1920
-            settings.height = 1080
+            val defaultResolution = PreferenceConfiguration.DEFAULT_RESOLUTION.split("x")
+            settings.width = defaultResolution[0].toInt()
+            settings.height = defaultResolution[1].toInt()
         }
 
-        settings.fps = settingsJson.optString("fps", "60").toInt()
+        settings.fps = settingsJson.optString("fps", PreferenceConfiguration.DEFAULT_FPS).toInt()
         settings.bitrate = settingsJson.optInt("bitrate", PreferenceConfiguration.getDefaultBitrate(context))
         settings.resolutionScale = settingsJson.optInt("resolutionScale", 100)
         settings.videoFormat = parseVideoFormat(settingsJson.optString("videoFormat", "auto"))

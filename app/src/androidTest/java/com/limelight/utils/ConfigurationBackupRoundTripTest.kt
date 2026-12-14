@@ -15,6 +15,7 @@ import com.limelight.computers.ComputerManagerService
 import com.limelight.nvstream.http.RouteEndpoint
 import com.limelight.preferences.PreferenceConfiguration
 import com.limelight.preferences.Resolution
+import com.limelight.preferences.ResolutionPresets
 import com.limelight.preferences.TouchpadInputPreferences
 import com.limelight.preferences.TouchpadInputValues
 import com.limelight.preferences.TouchPointerPresetPreferences
@@ -92,8 +93,7 @@ class ConfigurationBackupRoundTripTest {
     @Test
     fun firstBackupAndExplicitlyEmptyResolutionListBothSurviveRestore() {
         assertTrue(preferences.edit().remove(PreferenceConfiguration.SHOW_LOW_RESOLUTION_PRESETS_PREF_STRING).commit())
-        val defaults = listOf(Resolution(1280, 720), Resolution(1920, 1080),
-            Resolution(2560, 1440), Resolution(3840, 2160))
+        val defaults = ResolutionPresets.values
         val manager = ConfigurationSyncManager(context)
         for (expected in listOf(defaults, emptyList())) {
             assertTrue(customPreferences.edit().clear().commit())

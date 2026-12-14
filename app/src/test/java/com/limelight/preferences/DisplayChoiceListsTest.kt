@@ -7,7 +7,7 @@ import org.junit.Test
 
 class DisplayChoiceListsTest {
     private val store = listOf("1280x720", "1920x1080", "2560x1440", "3840x2160")
-    private val frameRates = listOf("30", "60", "90", "120", "144", "165")
+    private val frameRates = listOf("30", "45", "60", "90")
 
     @Test
     fun fixedSizeAndFollowingTheDisplayRemainDistinctSelections() {
@@ -60,24 +60,19 @@ class DisplayChoiceListsTest {
     }
 
     @Test
-    fun deviceRefreshRateAdds75Or240FpsAndKeepsOldAndDraftValues() {
+    fun frameRateChoicesSortTheProvidedPresetsWithoutAddingOtherValues() {
         assertEquals(
-            listOf("30", "60", "75", "90", "120", "144", "165", "240"),
-            DisplayChoiceLists.frameRateValues(frameRates, 75f, listOf("240", "75"))
-        )
-        assertEquals(
-            frameRates + "240",
-            DisplayChoiceLists.frameRateValues(frameRates, 239.76f)
+            frameRates,
+            DisplayChoiceLists.frameRateValues(frameRates.reversed())
         )
     }
 
     @Test
-    fun fractional60HzDoesNotCreateADuplicateAndInvalidFpsIsIgnored() {
+    fun duplicateAndInvalidFrameRatesAreExcluded() {
         assertEquals(
             frameRates,
-            DisplayChoiceLists.frameRateValues(frameRates, 59.94f, listOf("60", "0", "-1", "fast"))
+            DisplayChoiceLists.frameRateValues(frameRates + listOf("45", "0", "-1", "fast", "59.94"))
         )
-        assertEquals(frameRates, DisplayChoiceLists.frameRateValues(frameRates, Float.NaN))
     }
 
     @Test
@@ -121,14 +116,10 @@ class DisplayChoiceListsTest {
     }
 
     @Test
-    fun highAndRestoredFrameRatesStayInTheListWhileInvalidBaseValuesAreExcluded() {
+    fun emptyFrameRatePresetsDoNotInjectAnyChoices() {
         assertEquals(
-            listOf("30", "60", "75", "90", "120", "144", "165", "240"),
-            DisplayChoiceLists.frameRateValues(
-                frameRates + listOf("0", "-30", "fast", "75.5", "60"),
-                60f,
-                listOf("75", "240", "")
-            )
+            emptyList<String>(),
+            DisplayChoiceLists.frameRateValues(emptyList())
         )
     }
 
@@ -182,5 +173,25 @@ class DisplayChoiceListsTest {
         listOf("", "fast", "59.94", "0", "-90", "2147483648").forEach { value ->
             assertFalse(limits.exceedsRefreshRate(value))
         }
+    }
+
+    @Test
+    fun spatialWarningMarksOnly60FpsEvenWhenTheDisplayReports60Hz() {
+        for (refreshRate in listOf(60f, 90f, 0f)) {
+            val limits = DisplayChoiceLimits(5400, refreshRate)
+            assertEquals(com.limelight.R.string.display_frame_rate_uneven_cadence,
+                limits.frameRateWarning("60", true))
+            listOf("30", "45", "90", "", "fast", "0", "-60").forEach {
+                assertEquals(null, limits.frameRateWarning(it, true))
+            }
+        }
+    }
+
+    @Test
+    fun ordinaryAndroidKeepsItsOriginalRefreshRateWarning() {
+        val limits = DisplayChoiceLimits(1920, 60f)
+        assertEquals(null, limits.frameRateWarning("60", false))
+        assertEquals(com.limelight.R.string.display_frame_rate_above_refresh_rate,
+            limits.frameRateWarning("90", false))
     }
 }

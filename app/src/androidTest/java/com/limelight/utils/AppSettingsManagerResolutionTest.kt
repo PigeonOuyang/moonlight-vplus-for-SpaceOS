@@ -38,6 +38,17 @@ class AppSettingsManagerResolutionTest {
     }
 
     @Test
+    fun oldLastSettingsWithoutDisplayFieldsUse1440pAnd90FpsDefaults() {
+        assertTrue(lastSettingsPreferences.edit()
+            .putString("${computerUuid}_${app.appId}", JSONObject().toString()).commit())
+        val restored = requireNotNull(manager.getAppLastSettings(computerUuid, app))
+        assertEquals(2560, restored.width)
+        assertEquals(1440, restored.height)
+        assertEquals(90, restored.fps)
+        assertEquals(90, PreferenceConfiguration.readPreferences(context).fps)
+    }
+
+    @Test
     fun meteredBitrateCopyPreservesScaleThroughLastSettingsRoundTrip() {
         assertEquals(100, PreferenceConfiguration().resolutionScale)
         for (scale in listOf(50, 100, 150, 400)) {

@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="display_resolution_group_expanded">Развёрнуто</string>
+    <string name="display_resolution_group_collapsed">Свёрнуто</string>
     <string name="display_frame_rate_above_refresh_rate">Выше частоты экрана: возможны снижение задержки и рост нагрузки.</string>
+    <string name="display_frame_rate_uneven_cadence">60 FPS не делит частоту текущего экрана PICO 90 Гц без остатка, поэтому интервалы между кадрами могут быть неравномерными. Выберите 30, 45 или 90 FPS.</string>
 </resources>

@@ -8,7 +8,6 @@ import android.util.DisplayMetrics
 import android.view.Display
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToInt
 
 /**
  * 设置页与游戏内显示卡片共用的候选列表来源。
@@ -93,15 +92,9 @@ internal object DisplayChoiceLists {
         return resolution.width > 0 && resolution.height > 0
     }
 
-    /** 使用整数 FPS 表示设备刷新率，59.94Hz 与 60 FPS 合并。 */
-    fun frameRateValues(
-        baseValues: List<String>,
-        maxRefreshRate: Float,
-        retainedValues: List<String> = emptyList()
-    ): List<String> {
-        val displayRate = maxRefreshRate.takeIf { it.isFinite() && it > 0f }
-            ?.roundToInt()?.toString()
-        return (baseValues + retainedValues + listOfNotNull(displayRate))
+    /** 设置页与串流菜单仅使用预置 FPS，不补入设备刷新率或旧选择。 */
+    fun frameRateValues(baseValues: List<String>): List<String> {
+        return baseValues
             .mapNotNull { it.toIntOrNull()?.takeIf { fps -> fps > 0 } }
             .distinct()
             .sorted()

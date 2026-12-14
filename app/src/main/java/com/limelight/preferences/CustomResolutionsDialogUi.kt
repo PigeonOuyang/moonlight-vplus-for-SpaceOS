@@ -69,17 +69,16 @@ import com.limelight.ui.theme.AppShapes
 import com.limelight.utils.appAccentSoftColor
 import com.limelight.utils.appAccentColor
 
-internal data class Preset(val width: Int, val height: Int, val labelRes: Int)
+internal data class Preset(val width: Int, val height: Int, val labelRes: Int?)
 
-internal val PRESETS = listOf(
-    Preset(3840, 2160, R.string.custom_resolution_tag_4k),
-    Preset(3440, 1440, R.string.custom_resolution_tag_ultrawide),
-    Preset(2560, 1440, R.string.custom_resolution_tag_2k),
-    Preset(1920, 1080, R.string.custom_resolution_tag_1080p),
-    Preset(1280, 720, R.string.custom_resolution_tag_720p),
-    Preset(854, 480, R.string.custom_resolution_tag_480p),
-    Preset(640, 360, R.string.custom_resolution_tag_360p)
-)
+internal val PRESETS = ResolutionPresets.values.map { resolution ->
+    Preset(resolution.width, resolution.height, when {
+        resolution.width == 3840 && resolution.height == 2160 -> R.string.custom_resolution_tag_4k
+        resolution.width == 3440 && resolution.height == 1440 -> R.string.custom_resolution_tag_ultrawide
+        resolution.width == 2560 && resolution.height == 1440 -> R.string.custom_resolution_tag_2k
+        else -> null
+    })
+}
 
 @Composable
 internal fun ResolutionInputError.text(): String = stringResource(
@@ -623,10 +622,13 @@ internal fun PresetRow(
     ) {
         val visiblePresets = presets.distinctBy { it.width to it.height }
         visiblePresets.forEachIndexed { index, preset ->
-            val label = if (preset.labelRes == R.string.resolution_prefix_native) {
+            val labelRes = preset.labelRes
+            val label = if (labelRes == R.string.resolution_prefix_native) {
                 "$nativeLabel ${preset.width}×${preset.height}"
+            } else if (labelRes != null) {
+                stringResource(labelRes)
             } else {
-                stringResource(preset.labelRes)
+                "${preset.width}×${preset.height}"
             }
             TextPresetChip(
                 label = label,

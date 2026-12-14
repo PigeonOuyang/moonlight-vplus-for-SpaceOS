@@ -898,8 +898,8 @@ class PreferenceConfiguration internal constructor(val supportsDesktopMouseMode:
         const val CROWN_CONFIG_MANAGEMENT_STRING = "crown_config_management"
 
         // ---- Default values (package-private promoted to public) ----
-        const val DEFAULT_RESOLUTION = "1920x1080"
-        const val DEFAULT_FPS = "60"
+        const val DEFAULT_RESOLUTION = "2560x1440"
+        const val DEFAULT_FPS = "90"
 
         // ---- Default values (private) ----
         private const val DEFAULT_STRETCH = false

@@ -87,7 +87,8 @@ object CustomFrameRatesDialog {
         initialSelected: Set<String>,
         onCommit: (Set<String>) -> Unit,
         onClosed: () -> Unit,
-        requestInitialFocus: Boolean = false
+        requestInitialFocus: Boolean = false,
+        emphasizedFrameRates: Set<String> = emptySet()
     ): Dialog {
         val dialog = ComponentDialog(context, R.style.AppComposeDialogStyle)
         var confirmedByUser = false
@@ -103,6 +104,7 @@ object CustomFrameRatesDialog {
             setContent {
                 CustomFrameRatesDialogContent(
                     frameRates = frameRates,
+                    emphasizedFrameRates = emphasizedFrameRates,
                     initialSelected = initialSelected,
                     controllerFocusRequest = controllerFocusRequest.intValue,
                     onTouchNavigation = { touchNavigationActive.value = true },
@@ -188,6 +190,7 @@ object CustomFrameRatesDialog {
 @Composable
 private fun CustomFrameRatesDialogContent(
     frameRates: List<String>,
+    emphasizedFrameRates: Set<String>,
     initialSelected: Set<String>,
     controllerFocusRequest: Int,
     onTouchNavigation: () -> Unit,
@@ -278,6 +281,7 @@ private fun CustomFrameRatesDialogContent(
                     val isFirst = fps == frameRates.first()
                     FrameRateRow(
                         fps = fps,
+                        emphasized = fps in emphasizedFrameRates,
                         checked = fps in selected,
                         modifier = if (isFirst) {
                             Modifier
@@ -299,6 +303,7 @@ private fun CustomFrameRatesDialogContent(
 @Composable
 private fun FrameRateRow(
     fps: String,
+    emphasized: Boolean,
     checked: Boolean,
     modifier: Modifier,
     onToggle: () -> Unit
@@ -330,7 +335,7 @@ private fun FrameRateRow(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = fps,
+                text = fps + if (emphasized) " ${stringResource(R.string.display_frame_rate_above_refresh_rate_marker)}" else "",
                 color = colorResource(R.color.app_dialog_text_primary),
                 fontSize = 15.5.sp,
                 fontWeight = FontWeight.Bold

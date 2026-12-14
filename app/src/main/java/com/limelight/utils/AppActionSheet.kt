@@ -60,6 +60,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -71,10 +72,15 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -92,6 +98,7 @@ import kotlinx.coroutines.flow.first
 import kotlin.math.roundToInt
 
 object AppActionSheet {
+    internal const val ACTION_LIST_TEST_TAG = "appActionSheetActions"
     private val horizontalInset = 10.dp
 
     private fun windowWidth(context: Context): Int {
@@ -123,8 +130,66 @@ object AppActionSheet {
         val trailingText: CharSequence? = null,
         val toggle: Boolean = false,
         val iconRes: Int? = null,
-        val emphasized: Boolean = false
+        val emphasized: Boolean = false,
+        val expanded: Boolean? = null,
+        val indented: Boolean = false
     )
+
+    data class Section(val header: Action, val actions: List<Action>)
+
+    /** Disclosure rows update this dialog's list; only actual choices dismiss it. */
+    fun showExpandable(
+        context: Context,
+        title: CharSequence,
+        sections: List<Section>,
+        footerActions: List<Action>,
+        initialActionId: Int? = null,
+        supportingText: String? = null,
+        onAction: (Action) -> Unit,
+        onDismiss: ((Action?) -> Unit)? = null
+    ): Dialog {
+        val dialog = ComponentDialog(context, R.style.AppActionSheetStyle)
+        var selectedAction: Action? = null
+        val focusRequestToken = mutableIntStateOf(0)
+        val composeView = ComposeView(context).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            setContent {
+                AppActionSheetTheme {
+                    var expandedIds by remember {
+                        mutableStateOf(sections.filter { section ->
+                            section.actions.any { it.checked == true }
+                        }.map { it.header.id }.toSet())
+                    }
+                    val actions = sections.flatMap { section ->
+                        val expanded = section.header.id in expandedIds
+                        listOf(section.header.copy(expanded = expanded)) +
+                            if (expanded) section.actions.map { it.copy(indented = true) } else emptyList()
+                    } + footerActions
+                    ActionSheetContent(
+                        title = title.toString(), subtitle = null, supportingText = supportingText,
+                        activeStatus = false, actions = actions,
+                        initialActionId = initialActionId, singleChoice = true,
+                        focusRequestToken = focusRequestToken.intValue,
+                        onAction = { action ->
+                            if (action.enabled && selectedAction == null) {
+                                if (action.expanded != null) {
+                                    expandedIds = if (action.id in expandedIds) expandedIds - action.id else expandedIds + action.id
+                                } else {
+                                    selectedAction = action
+                                    dialog.dismiss()
+                                    onAction(action)
+                                }
+                            }
+                        }
+                    )
+                }
+            }
+        }
+        dialog.setOnDismissListener { onDismiss?.invoke(selectedAction) }
+        prepareDialog(dialog, composeView)
+        composeView.post { focusRequestToken.intValue++ }
+        return dialog
+    }
 
     /** Hosts custom, live content in the same window, theme, and dismissal model as
      * the standard action sheets. Custom content should be built from the shared
@@ -436,7 +501,8 @@ object AppActionSheet {
             initialActionPosition(actions, initialActionId)
         }
         val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialPosition.scrollIndex ?: 0)
-        val focusRequesters = remember(actions) { actions.map { FocusRequester() } }
+        val focusById = remember { mutableMapOf<Int, FocusRequester>() }
+        val focusRequesters = actions.map { focusById.getOrPut(it.id) { FocusRequester() } }
         val shouldRequestFocus = isControllerFocusMode()
         val inputModeManager = LocalInputModeManager.current
         val windowFocused = LocalWindowInfo.current.isWindowFocused
@@ -471,6 +537,7 @@ object AppActionSheet {
             val maxListHeight = (LocalConfiguration.current.screenHeightDp * 0.62f).dp
             LazyColumn(
                 modifier = Modifier
+                    .testTag(ACTION_LIST_TEST_TAG)
                     .fillMaxWidth()
                     .heightIn(max = maxListHeight)
                     .then(if (singleChoice) Modifier.selectableGroup() else Modifier),
@@ -482,7 +549,8 @@ object AppActionSheet {
                     ActionSheetRow(
                         action = action,
                         onAction = onAction,
-                        modifier = Modifier.focusRequester(focusRequesters[index]),
+                        modifier = Modifier.focusRequester(focusRequesters[index])
+                            .onFocusChanged { if (it.isFocused) initialFocusRequested = true },
                         singleChoice = singleChoice
                     )
                 }
@@ -802,6 +870,9 @@ object AppActionSheet {
         var focused by remember(action.id) { mutableStateOf(false) }
         val interactionSource = remember(action.id) { MutableInteractionSource() }
         val activate = { if (action.enabled) onAction(action) }
+        val disclosureState = action.expanded?.let {
+            stringResource(if (it) R.string.display_resolution_group_expanded else R.string.display_resolution_group_collapsed)
+        }
         Column(containerModifier) {
             if (action.sectionStart) {
                 HorizontalDivider(
@@ -812,6 +883,7 @@ object AppActionSheet {
             }
             Row(
                 modifier = modifier
+                    .padding(start = if (action.indented) 22.dp else 0.dp)
                     .fillMaxWidth()
                     .heightIn(min = 44.dp)
                     .actionSheetPressFeedback(
@@ -831,6 +903,10 @@ object AppActionSheet {
                             Modifier
                         }
                     )
+                    .then(if (disclosureState != null) Modifier.semantics {
+                        heading()
+                        stateDescription = disclosureState
+                    } else Modifier)
                     .then(when {
                         action.toggle -> Modifier.toggleable(
                             interactionSource = interactionSource, indication = LocalIndication.current,
@@ -905,7 +981,16 @@ object AppActionSheet {
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                if (!action.toggle && action.checked == true) {
+                if (action.expanded != null) {
+                    Spacer(Modifier.width(10.dp))
+                    Icon(
+                        painter = painterResource(R.drawable.ic_arrow_right),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            .copy(alpha = if (action.enabled) 1f else 0.38f),
+                        modifier = Modifier.size(16.dp).rotate(if (action.expanded) 90f else 0f)
+                    )
+                } else if (!action.toggle && action.checked == true) {
                     Spacer(Modifier.width(10.dp))
                     Text(
                         text = "✓",

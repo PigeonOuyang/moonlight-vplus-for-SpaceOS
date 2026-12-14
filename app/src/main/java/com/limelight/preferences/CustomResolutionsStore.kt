@@ -26,7 +26,8 @@ object CustomResolutionsStore {
         val includeLegacyLowPresets = global.getBoolean(
             PreferenceConfiguration.SHOW_LOW_RESOLUTION_PRESETS_PREF_STRING, false
         )
-        val baseResolutions = stored?.mapNotNull(ResolutionValidator::parseResolution) ?: DEFAULT_RESOLUTIONS
+        val baseResolutions = stored?.mapNotNull(ResolutionValidator::parseResolution)
+            ?: ResolutionPresets.values
         val lowPresets = if (includeLegacyLowPresets) LOW_RESOLUTIONS else emptyList()
         val resolutions = (baseResolutions + lowPresets)
             .distinct()
@@ -38,14 +39,6 @@ object CustomResolutionsStore {
         }
         return resolutions
     }
-
-    /** 尚未保存过列表时的出厂基线；显式保存的空列表保持为空。 */
-    private val DEFAULT_RESOLUTIONS = listOf(
-        Resolution(1280, 720),
-        Resolution(1920, 1080),
-        Resolution(2560, 1440),
-        Resolution(3840, 2160)
-    )
 
     private val LOW_RESOLUTIONS = listOf(Resolution(640, 360), Resolution(854, 480))
 

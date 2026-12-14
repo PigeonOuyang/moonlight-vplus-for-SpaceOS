@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="display_resolution_group_expanded">Expanded</string>
+    <string name="display_resolution_group_collapsed">Collapsed</string>
     <string name="display_frame_rate_above_refresh_rate_marker" translatable="false">⚠︎</string>
     <string name="display_frame_rate_above_refresh_rate">Above screen refresh rate: latency may drop; load and power use may rise.</string>
+    <string name="display_frame_rate_uneven_cadence">60 FPS does not divide the current PICO display’s 90 Hz refresh rate evenly, so frame intervals may be uneven. Use 30, 45 or 90 FPS for even intervals.</string>
 </resources>

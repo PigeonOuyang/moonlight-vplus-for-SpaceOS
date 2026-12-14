@@ -23,6 +23,7 @@ import com.limelight.KeyboardTestScenario
 import com.limelight.PcView
 import com.limelight.R
 import com.limelight.preferences.PreferenceConfiguration
+import com.limelight.preferences.ResolutionPresets
 import com.pico.spatial.core.platform.SpatialBuild
 import com.pico.spatial.ui.platform.resize.SpatialContainerUtils
 import org.junit.Assert.assertFalse
@@ -41,6 +42,35 @@ import java.util.concurrent.TimeUnit
 /** Exercises the real SpaceOS window manager with the unchanged launcher UI. */
 @RunWith(AndroidJUnit4::class)
 class SpaceOsResizeTest {
+    @Test
+    fun everySpatialPresetKeepsFullWindowAndVideoSize() {
+        assumeTrue(SpatialBuild.isSpatialPlatform())
+        KeyboardTestScenario.launch().use { scenario ->
+            var game: Game? = null
+            scenario.onActivity {
+                game = it
+                assertEquals(90, it.prefConfig.fps)
+                assertEquals(listOf("30", "45", "60", "90"),
+                    it.resources.getStringArray(R.array.fps_values).toList())
+            }
+            val activity = checkNotNull(game)
+            awaitUniformStreamWindow(activity)
+            val presets = ResolutionPresets.values
+            // Start with a different size: a same-size host notice intentionally
+            // leaves the user's zoom unchanged, and this host-free scenario has
+            // no decoded first frame to publish the initial native clip.
+            for (preset in presets.drop(1) + presets.first()) {
+                scenario.onActivity {
+                    it.streamView.scaleX = 2f
+                    it.streamView.scaleY = 2f
+                    it.onResolutionChanged(preset.width, preset.height)
+                }
+                // Reads decor, stream, native viewport and clipping from SpaceOS.
+                awaitStreamBounds(activity, preset.width, preset.height)
+            }
+        }
+    }
+
     @Test
     fun resolutionChangesResizeWindowAndResetZoomWithoutReplacingSurface() {
         assumeTrue(SpatialBuild.isSpatialPlatform())
