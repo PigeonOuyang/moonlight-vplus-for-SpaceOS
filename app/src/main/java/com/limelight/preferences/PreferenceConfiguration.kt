@@ -1,6 +1,8 @@
 @file:Suppress("DEPRECATION")
 package com.limelight.preferences
 
+import com.limelight.PlatformDefaults
+import com.limelight.R
 import com.limelight.nvstream.HostGamepadSelection
 import com.limelight.perfhud.PerfHudDensity
 
@@ -1054,7 +1056,6 @@ class PreferenceConfiguration internal constructor(val supportsDesktopMouseMode:
         private const val DEFAULT_ENABLE_START_KEY_MENU = true // 默认启用长按start键菜单
 
         // 悬浮球设置默认值
-        private const val DEFAULT_ENABLE_FLOAT_BALL = true // 默认启用悬浮球
         private const val DEFAULT_FLOAT_BALL_AUTO_HIDE_DELAY = 2000 // 默认2000ms
 
         // 悬浮球交互监听器默认值
@@ -1807,7 +1808,8 @@ class PreferenceConfiguration internal constructor(val supportsDesktopMouseMode:
                 enhancedTouch = prefs.getBooleanOrNull(ENABLE_ENHANCED_TOUCH_PREF_STRING),
                 touchscreenTrackpad = prefs.getBooleanOrNull(TOUCHSCREEN_TRACKPAD_PREF_STRING),
                 nativeMousePointer = prefs.getBooleanOrNull(ENABLE_NATIVE_MOUSE_POINTER_PREF_STRING),
-                screenDs5Touchpad = prefs.getBooleanOrNull(SCREEN_DS5_TOUCHPAD_PREF_STRING)
+                screenDs5Touchpad = prefs.getBooleanOrNull(SCREEN_DS5_TOUCHPAD_PREF_STRING),
+                defaultPreset = PlatformDefaults.defaultTouchModePreset(hasTouchscreen)
             )
             config.enableEnhancedTouch = touchModeState.enhancedTouch
             config.touchscreenTrackpad = touchModeState.touchscreenTrackpad
@@ -1968,7 +1970,10 @@ class PreferenceConfiguration internal constructor(val supportsDesktopMouseMode:
             config.useExternalDisplay = prefs.getBoolean(USE_EXTERNAL_DISPLAY_PREF_STRING, false)
 
             // 读取悬浮球设置
-            config.enableFloatBall = prefs.getBoolean(ENABLE_FLOAT_BALL_PREF_STRING, DEFAULT_ENABLE_FLOAT_BALL)
+            config.enableFloatBall = prefs.getBoolean(
+                ENABLE_FLOAT_BALL_PREF_STRING,
+                context.resources.getBoolean(R.bool.default_enable_float_ball)
+            )
             config.floatBallAutoHideDelay = prefs.getInt(FLOAT_BALL_AUTO_HIDE_DELAY_PREF_STRING, DEFAULT_FLOAT_BALL_AUTO_HIDE_DELAY)
 
             // 读取悬浮球交互监听器设置

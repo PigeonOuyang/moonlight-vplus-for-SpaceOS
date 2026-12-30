@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Upstream default: floating ball enabled. SpaceOS overrides this to false. -->
+    <bool name="default_enable_float_ball">true</bool>
+</resources>

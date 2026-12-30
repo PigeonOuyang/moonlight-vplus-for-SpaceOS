@@ -53,7 +53,8 @@ internal object TouchModePreferencePolicy {
         enhancedTouch: Boolean?,
         touchscreenTrackpad: Boolean?,
         nativeMousePointer: Boolean?,
-        screenDs5Touchpad: Boolean?
+        screenDs5Touchpad: Boolean?,
+        defaultPreset: TouchModePreset? = null
     ): TouchModePreferenceState {
         val hasSavedSelection = enhancedTouch != null ||
             touchscreenTrackpad != null ||
@@ -61,11 +62,8 @@ internal object TouchModePreferencePolicy {
             screenDs5Touchpad != null
 
         if (!hasSavedSelection) {
-            return if (hasTouchscreen) {
-                TouchModePreset.TRACKPAD.toState()
-            } else {
-                TouchModePreset.NATIVE.toState()
-            }
+            val fallback = if (hasTouchscreen) TouchModePreset.TRACKPAD else TouchModePreset.NATIVE
+            return (defaultPreset ?: fallback).toState()
         }
 
         return TouchModePreferenceState(

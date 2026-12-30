@@ -2,6 +2,7 @@ package com.limelight.preferences
 
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import com.limelight.PlatformDefaults
 
 /**
  * Keeps legacy preference keys authoritative while exposing consolidated modes to the UI.
@@ -65,6 +66,7 @@ internal class LegacySettingsModeStore(private val preferences: SharedPreference
             touchscreenTrackpad = null,
             nativeMousePointer = null,
             screenDs5Touchpad = null,
+            defaultPreset = PlatformDefaults.defaultTouchModePreset(hasTouchscreen),
         )
         setTouchState(TouchModePreferencePolicy.presetFor(state), state)
     }
@@ -78,6 +80,7 @@ internal class LegacySettingsModeStore(private val preferences: SharedPreference
                 PreferenceConfiguration.ENABLE_NATIVE_MOUSE_POINTER_PREF_STRING
             ),
             screenDs5Touchpad = booleanOrNull(PreferenceConfiguration.SCREEN_DS5_TOUCHPAD_PREF_STRING),
+            defaultPreset = PlatformDefaults.defaultTouchModePreset(hasTouchscreen),
         )
 
     fun setTouchPreset(preset: TouchModePreset): TouchModePreferenceState {

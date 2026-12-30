@@ -1164,7 +1164,7 @@
                 android:key="checkbox_enable_float_ball"
                 android:title="@string/title_checkbox_enable_float_ball"
                 android:summary="@string/summary_checkbox_enable_float_ball"
-                android:defaultValue="true" />
+                android:defaultValue="@bool/default_enable_float_ball" />
             <PreferenceCategory
                 android:key="category_float_ball_appearance"
                 android:title="@string/float_ball_appearance">

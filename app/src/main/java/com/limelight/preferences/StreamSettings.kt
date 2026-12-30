@@ -4931,7 +4931,7 @@ open class StreamSettings : SettingsActivityBase() {
         private fun updateFloatBallSettingsSummary() {
             val screen = findPreference<PreferenceScreen>(FLOAT_BALL_SCREEN_KEY) ?: return
             val prefs = PreferenceManager.getDefaultSharedPreferences(requireContext())
-            val status = if (!prefs.getBoolean("checkbox_enable_float_ball", true)) {
+            val status = if (!prefs.getBoolean("checkbox_enable_float_ball", resources.getBoolean(R.bool.default_enable_float_ball))) {
                 getString(R.string.game_menu_option_disabled)
             } else {
                 val positionStore = FloatBallPositionStore(requireContext())
