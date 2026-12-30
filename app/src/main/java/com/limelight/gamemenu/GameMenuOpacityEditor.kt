@@ -102,6 +102,7 @@ internal object GameMenuOpacityEditor {
                 window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
             }
         }
+        com.limelight.spatial.SpatialPresentation.prepare(dialog, context)
         dialog.show()
         positionPopup(context, window, anchor)
         window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)

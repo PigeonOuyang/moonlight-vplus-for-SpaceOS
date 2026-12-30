@@ -370,6 +370,7 @@ internal object TouchPointerPresetEditor {
                 fieldControls.firstOrNull()?.includeCheckBox?.requestFocus()
             }
         }
+        com.limelight.spatial.SpatialPresentation.prepare(dialog, dialogContext)
         dialog.show()
         AppDialogStyler.apply(dialog, dialogContext)
         dialog.setOnKeyListener { _, _, event ->

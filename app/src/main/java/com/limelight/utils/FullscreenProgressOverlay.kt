@@ -19,6 +19,8 @@ import com.limelight.nvstream.http.ComputerDetails
 import com.limelight.nvstream.http.NvApp
 import com.limelight.perfhud.PerfHudDensity
 import com.limelight.preferences.PreferenceConfiguration
+import com.limelight.spatial.FloatingOverlayHost
+import com.limelight.spatial.SpatialPlatform
 import com.limelight.ui.MoonwaxLoaderView
 import java.util.Locale
 import java.util.Random
@@ -38,6 +40,7 @@ class FullscreenProgressOverlay(
     private val tips: Array<String>
     private val random = Random()
     private val backgroundMode = AppBackgroundMode.read(activity)
+    private val overlayHost: FloatingOverlayHost? = SpatialPlatform.createOverlayHost(activity)
     private var isShowing = false
     private var reconnectBackdrop: Bitmap? = null
 
@@ -115,7 +118,7 @@ class FullscreenProgressOverlay(
                 val tip = tips[random.nextInt(tips.size)]
                 randomTip.text = tip
 
-                if (overlayView.parent == null) {
+                if (overlayHost?.attach(overlayView) != true && overlayView.parent == null) {
                     rootView.addView(overlayView)
                 }
                 ViewCompat.requestApplyInsets(overlayView)
@@ -353,7 +356,9 @@ class FullscreenProgressOverlay(
                         appPosterBackgroundBlur.setImageDrawable(null)
                         appPosterBackgroundClear.setImageDrawable(null)
                         reconnectBackdrop = null
-                        if (overlayView.parent != null) {
+                        if (overlayHost != null) {
+                            overlayHost.detach()
+                        } else if (overlayView.parent != null) {
                             rootView.removeView(overlayView)
                         }
                     }

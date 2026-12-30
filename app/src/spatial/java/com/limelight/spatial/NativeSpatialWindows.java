@@ -71,6 +71,29 @@ public final class NativeSpatialWindows {
     /** A transparent drag receiver/screen HUD must not extend Game's collision or caption geometry. */
     public static void applyPerformanceCanvas(WindowManager.LayoutParams params, int x, int y, int depth) {
         applyPerformance(params, true, x, y, depth);
+        configureFloatingAttachment(params, depth);
+    }
+
+    /**
+     * A Game-local UI layer that overlaps the coplanar base plane must float slightly in
+     * front of it. Keep the caller's Android flags, animations and dim amount unchanged.
+     */
+    public static void applyFloatingOverlay(WindowManager.LayoutParams params, int x, int y, int depth) {
+        int flags = params.flags;
+        int windowAnimations = params.windowAnimations;
+        float dimAmount = params.dimAmount;
+        applyPerformance(params, true, x, y, depth);
+        params.flags = flags;
+        params.windowAnimations = windowAnimations;
+        params.dimAmount = dimAmount;
+        configureFloatingAttachment(params, depth);
+    }
+
+    /**
+     * Non-extension, decoupled view attachment with an explicit depth. It must not
+     * extend Game's collision or Caption Bar geometry.
+     */
+    private static void configureFloatingAttachment(WindowManager.LayoutParams params, int depth) {
         try {
             Object attributes = spaceAttributes(params);
             Class<?> concrete = attributes.getClass();
@@ -83,7 +106,7 @@ public final class NativeSpatialWindows {
             extension.setBoolean(attributes, false);
             concrete.getMethod("setPositionZ", float.class).invoke(attributes, (float) depth);
         } catch (ReflectiveOperationException error) {
-            throw new IllegalStateException("Unable to configure performance drag canvas", error);
+            throw new IllegalStateException("Unable to configure floating attachment", error);
         }
     }
 

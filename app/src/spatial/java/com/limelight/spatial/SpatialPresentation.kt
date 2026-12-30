@@ -48,16 +48,21 @@ object SpatialPresentation {
     fun prepare(dialog: Dialog, context: Context = dialog.context) {
         if (!isEnabled(context)) return
         val activity = owner(context) ?: return
-        if (activity !is com.limelight.PcView && activity.javaClass != com.limelight.preferences.StreamSettings::class.java) return
+        if (activity !is com.limelight.PcView &&
+            activity !is com.limelight.Game &&
+            activity.javaClass != com.limelight.preferences.StreamSettings::class.java) return
         val window = dialog.window ?: return
         if (windows[activity]?.any { it.dialog?.get() === dialog } == true) return
         val entries = active(activity)
         val depth = entries.size
         val anchor = choiceAnchor
         val params = window.attributes
+        // Game dialogs keep their upstream animation; only the native layer changes.
+        val animations = params.windowAnimations
         // Window type is immutable once WindowManager has attached the window.
         if (!dialog.isShowing) params.type = nestedType()
         NativeSpatialWindows.apply(params, anchor != null, depth)
+        if (activity is com.limelight.Game) params.windowAnimations = animations
         window.attributes = params
         entries += Entry(dialog = WeakReference(dialog))
         dialog.setOwnerActivity(activity)

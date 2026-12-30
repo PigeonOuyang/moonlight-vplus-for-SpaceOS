@@ -20,6 +20,11 @@ object SpatialPlatform {
         if (SpatialBuild.isSpatialPlatform()) application.launch(::moonlightWindows)
     }
 
+    fun createOverlayHost(activity: Activity): FloatingOverlayHost? =
+        if (SpatialBuild.isSpatialPlatform() && activity is Game) {
+            SpatialFloatingOverlayHost(activity)
+        } else null
+
     fun attachVideo(
         activity: Activity,
         streamView: StreamView,

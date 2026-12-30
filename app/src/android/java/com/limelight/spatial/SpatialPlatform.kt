@@ -10,6 +10,8 @@ object SpatialPlatform {
 
     fun initialize(application: Application) = Unit
 
+    fun createOverlayHost(activity: Activity): FloatingOverlayHost? = null
+
     fun attachVideo(
         activity: Activity,
         streamView: StreamView,

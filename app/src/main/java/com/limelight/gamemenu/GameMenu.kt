@@ -76,6 +76,7 @@ import com.limelight.preferences.ResolutionMenuGroups
 import com.limelight.preferences.PerfOverlayDisplayItemsPreference
 import com.limelight.preferences.PreferenceConfiguration
 import com.limelight.preferences.TouchModePreset
+import com.limelight.spatial.SpatialPresentation
 import com.limelight.ui.UiDismissKeyHandler
 import com.limelight.ui.isGamepadNavigationSource
 import com.limelight.ui.showAppInfoSheet
@@ -1614,6 +1615,7 @@ class GameMenu(
         this.activeComposeView = composeView
 
         setupDialogProperties(dialog)
+        SpatialPresentation.prepare(dialog, game)
 
         dialog.onBackPressedDispatcher.addCallback(dialog, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -2846,6 +2848,7 @@ class GameMenu(
             dialog.dismiss()
         }
 
+        SpatialPresentation.prepare(dialog, game)
         dialog.show()
         registerChildDialog(dialog)
         dialog.window?.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
@@ -3023,6 +3026,7 @@ class GameMenu(
             .setNegativeButton(android.R.string.cancel, null)
             .create()
         dialog.setOnShowListener { AppDialogStyler.styleAlertDialog(dialog, game) }
+        SpatialPresentation.prepare(dialog, game)
         dialog.show()
         registerChildDialog(dialog)
     }
@@ -3282,6 +3286,7 @@ class GameMenu(
             .setNegativeButton(android.R.string.cancel, null)
             .create()
         dialog.setOnShowListener { AppDialogStyler.styleAlertDialog(dialog, game) }
+        SpatialPresentation.prepare(dialog, game)
         dialog.show()
         registerChildDialog(dialog)
     }
