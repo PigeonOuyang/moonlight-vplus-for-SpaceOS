@@ -65,7 +65,6 @@ import com.limelight.QuickActionRegistry
 import com.limelight.R
 import com.limelight.StreamActionExecutor
 import com.limelight.binding.input.GameInputDevice
-import com.limelight.binding.input.KeyboardTranslator
 import com.limelight.binding.input.MenuAxisNavigationState
 import com.limelight.binding.input.advance_setting.KeyboardKeyPickerController
 import com.limelight.binding.input.advance_setting.config.PageConfigController
@@ -311,7 +310,9 @@ class GameMenu(
         hasGameFocus = game::hasWindowFocus,
         scheduleRetry = { action -> handler.postDelayed(action, GAME_FOCUS_RETRY_DELAY_MS) }
     )
-    private val actionExecutor = StreamActionExecutor(game, { conn }, handler)
+    private val actionExecutor = StreamActionExecutor(
+        game, { conn }, handler, toggleVirtualKeyboard = game.virtualKeyboardMenuAction(),
+    )
     private val bitrateCardController = game.getBitrateCardController(conn)
     private val audioHapticsCardController = AudioHapticsCardController(game)
     private val waveformHapticsCardController = WaveformHapticsCardController(game)
@@ -673,6 +674,12 @@ class GameMenu(
             val checked: Boolean,
             val toggleAction: Runnable? = null
         ) : InlineControl
+        data class ResetToggle(
+            val checked: Boolean,
+            val toggleAction: Runnable,
+            val resetAction: Runnable,
+            val resetContentDescription: String
+        ) : InlineControl
         data class Segmented(
             val segments: List<SegmentOption>,
             val maxWidth: Dp? = null
@@ -769,6 +776,17 @@ class GameMenu(
                     presentation = GameMenuOptionPresentation.COMPATIBLE_ACTION
                 )
             )
+            if (game.prefConfig.absoluteMouseMode && game.supportsAbsoluteMouseLock) {
+                val toggleLock = Runnable { game.setAbsoluteMouseLock(!game.absoluteMouseLockEnabled) }
+                touchModeOptionsList.add(MenuOption(
+                    label = getString(R.string.absolute_mouse_lock),
+                    subtitle = getString(R.string.absolute_mouse_lock_summary),
+                    isWithGameFocus = false, runnable = toggleLock, isKeepDialog = true,
+                    iconKey = null, isShowIcon = false,
+                    inlineControl = InlineControl.Toggle(game.absoluteMouseLockEnabled, toggleAction = toggleLock),
+                    presentation = GameMenuOptionPresentation.COMPATIBLE_ACTION
+                ))
+            }
         }
 
         if (game.prefConfig.screenDs5Touchpad) {
@@ -3345,7 +3363,7 @@ class GameMenu(
             { game.toggleKeyboard() }, "game_menu_toggle_keyboard", true))
 
         normalOptions.add(MenuOption(getString(R.string.game_menu_toggle_host_keyboard), true,
-            { sendKeys(shortArrayOf(KeyboardTranslator.VK_LWIN.s(), KeyboardTranslator.VK_LCONTROL.s(), KeyboardTranslator.VK_O.s())) },
+            { actionExecutor.execute("toggle_host_keyboard") },
             "game_menu_toggle_host_keyboard", true))
 
         normalOptions.add(MenuOption(getString(R.string.game_menu_send_keys),
@@ -3364,19 +3382,45 @@ class GameMenu(
             inlineControl = InlineControl.Segmented(buildTouchModeSegments(compactLabels = true))
         ))
 
-        normalOptions.add(MenuOption(
-            label = getString(R.string.game_menu_enable_pan_zoom).trim(),
-            isWithGameFocus = false,
-            runnable = Runnable {
-                Toast.makeText(game,
-                    if (game.getisTouchOverrideEnabled()) getString(R.string.toast_pan_zoom_disabled) else getString(R.string.toast_pan_zoom_enabled),
-                    Toast.LENGTH_SHORT).show()
-                game.setisTouchOverrideEnabled(!game.getisTouchOverrideEnabled())
-            },
-            iconKey = "game_menu_pan_zoom",
-            isShowIcon = true,
-            isKeepDialog = true,
-            inlineControl = InlineControl.Toggle(game.getisTouchOverrideEnabled())
+        // Manual pan/zoom can still be switched on from Crown mappings. Keep its menu
+        // switch visible only while it is on, so the user always has a way to turn it off.
+        if (game.getisTouchOverrideEnabled()) {
+            normalOptions.add(MenuOption(
+                label = getString(R.string.game_menu_enable_pan_zoom).trim(),
+                isWithGameFocus = false,
+                runnable = Runnable {
+                    Toast.makeText(game,
+                        if (game.getisTouchOverrideEnabled()) getString(R.string.toast_pan_zoom_disabled) else getString(R.string.toast_pan_zoom_enabled),
+                        Toast.LENGTH_SHORT).show()
+                    game.setisTouchOverrideEnabled(!game.getisTouchOverrideEnabled())
+                },
+                iconKey = "game_menu_pan_zoom",
+                isShowIcon = true,
+                isKeepDialog = true,
+                inlineControl = InlineControl.Toggle(game.getisTouchOverrideEnabled())
+            ))
+        }
+
+        // Row and checkbox share the action and both refresh the persisted state.
+        val threeFingerPanZoomToggle = Runnable {
+            val enabled = !game.prefConfig.enableThreeFingerPanZoom
+            game.prefConfig.enableThreeFingerPanZoom = enabled
+            // Manual pan/zoom owns every contact, so leave it for the gesture that was just enabled.
+            if (enabled) game.setisTouchOverrideEnabled(false)
+            PreferenceManager.getDefaultSharedPreferences(game).edit {
+                putBoolean(PreferenceConfiguration.THREE_FINGER_PAN_ZOOM_PREF_STRING, enabled)
+            }
+            Toast.makeText(game,
+                if (enabled) getString(R.string.toast_three_finger_pan_zoom_enabled)
+                else getString(R.string.toast_three_finger_pan_zoom_disabled),
+                Toast.LENGTH_SHORT).show()
+        }
+        normalOptions.add(threeFingerPanZoomOption(
+            label = getString(R.string.game_menu_enable_three_finger_pan_zoom).trim(),
+            checked = game.prefConfig.enableThreeFingerPanZoom,
+            toggle = threeFingerPanZoomToggle,
+            reset = Runnable { game.resetThreeFingerPanZoomTransform() },
+            resetContentDescription = getString(R.string.game_menu_pan_zoom_reset)
         ))
 
         // 王冠功能
@@ -3685,6 +3729,7 @@ class GameMenu(
             "game_menu_cancel" to R.drawable.ic_cancel_cute,
             "mouse_mode" to R.drawable.ic_candy_mouse,
             "game_menu_mouse_emulation" to R.drawable.ic_mouse_emulation_cute,
+            "game_menu_enable_three_finger_pan_zoom" to R.drawable.ic_pan_zoom_cute,
             "game_menu_pan_zoom" to R.drawable.ic_pan_zoom_cute,
             "crown_function_menu" to R.drawable.ic_super_crown,
             "crown_visibility" to R.drawable.ic_ui_settings,

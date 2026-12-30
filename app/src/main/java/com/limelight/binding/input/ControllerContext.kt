@@ -54,12 +54,7 @@ open class GenericControllerContext(
     )
     var leftTrigger: Byte = 0x00
     var rightTrigger: Byte = 0x00
-    var rightStickX: Short = 0x0000
-    var rightStickY: Short = 0x0000
-    var physRightStickX: Short = 0x0000
-    var physRightStickY: Short = 0x0000
-    var gyroRightStickX: Short = 0x0000
-    var gyroRightStickY: Short = 0x0000
+    internal val rightStick = ControllerRightStick()
     var leftStickX: Short = 0x0000
     var leftStickY: Short = 0x0000
 
@@ -123,13 +118,7 @@ open class GenericControllerContext(
     internal fun clearStickAxes() {
         leftStickX = 0
         leftStickY = 0
-        physRightStickX = 0
-        physRightStickY = 0
-        gyroRightStickX = 0
-        gyroRightStickY = 0
-        // Button-only reports reuse the merged axes when returning to gamepad mode.
-        rightStickX = 0
-        rightStickY = 0
+        rightStick.clear()
     }
 
     protected open fun onMouseEmulationChanged() = Unit
@@ -142,6 +131,26 @@ open class GenericControllerContext(
     open fun sendControllerArrival(): Int = 0
 
     open fun isLocalInputCaptureActive(): Boolean = false
+}
+
+internal class ScreenInputSnapshot(context: InputDeviceContext) {
+    private val buttons = context.inputMap
+    private val lt = context.leftTrigger
+    private val rt = context.rightTrigger
+    private val lx = context.leftStickX
+    private val ly = context.leftStickY
+    private val rx = context.rightStick.physicalX
+    private val ry = context.rightStick.physicalY
+
+    fun restore(context: InputDeviceContext) {
+        context.inputMap = buttons
+        context.leftTrigger = lt
+        context.rightTrigger = rt
+        context.leftStickX = lx
+        context.leftStickY = ly
+        context.rightStick.physicalX = rx
+        context.rightStick.physicalY = ry
+    }
 }
 
 // =================================================================================
@@ -159,6 +168,7 @@ class InputDeviceContext internal constructor(
     internal val startGesture = StartGestureReducer(
         isItemAvailable = { handler.isStartWheelItemAvailable(it) }
     )
+    internal var resumeGyroAfterWheel = false
     internal val startLongPressRunnable = Runnable {
         handler.onSystemStartLongPress(this)
     }
@@ -211,6 +221,7 @@ class InputDeviceContext internal constructor(
     var hatXAxisUsed: Boolean = false
     var hatYAxisUsed: Boolean = false
 
+    internal var attachedTouchpadId: Int? = null
     var touchpadXRange: InputDevice.MotionRange? = null
     var touchpadYRange: InputDevice.MotionRange? = null
     var touchpadPressureRange: InputDevice.MotionRange? = null
@@ -427,11 +438,11 @@ class InputDeviceContext internal constructor(
             capabilities = (capabilities.toInt() or MoonBridge.LI_CCAP_RUMBLE.toInt() or MoonBridge.LI_CCAP_BATTERY_STATE.toInt()).toShort()
         }
 
-        if ((inputDev.sources and InputDevice.SOURCE_TOUCHPAD) == InputDevice.SOURCE_TOUCHPAD) {
+        if (attachedTouchpadId != null || inputDev.supportsSource(InputDevice.SOURCE_TOUCHPAD)) {
             capabilities = (capabilities.toInt() or MoonBridge.LI_CCAP_TOUCHPAD.toInt()).toShort()
 
             // Use the platform API or internal heuristics to determine if this has a clickpad
-            if (ControllerHandler.hasButtonUnderTouchpad(inputDev, type)) {
+            if (attachedTouchpadId != null || ControllerHandler.hasButtonUnderTouchpad(inputDev, type)) {
                 supportedButtonFlags = supportedButtonFlags or ControllerPacket.TOUCHPAD_FLAG
             }
         }
@@ -446,7 +457,7 @@ class InputDeviceContext internal constructor(
         }
 
         // Metadata refreshes must not repeat first-arrival side effects.
-        if (controllerArrival.isReported) {
+        if (controllerArrival.isReported || controllerArrival.refreshPending) {
             return result
         }
 
@@ -485,8 +496,20 @@ class InputDeviceContext internal constructor(
                 setMouseEmulation(oldContext.mouseEmulationActive)
             }
 
-            if (inputDevice?.descriptor == oldContext.inputDevice?.descriptor) {
+            val descriptor = inputDevice?.descriptor
+            if (descriptor != null && descriptor == oldContext.inputDevice?.descriptor &&
+                id == oldContext.id && vendorId == oldContext.vendorId && productId == oldContext.productId) {
                 oldContext.startGesture.copyMenuSticksTo(startGesture)
+                if (descriptor.isNotBlank()) {
+                    ScreenInputSnapshot(oldContext).restore(this)
+                    emulatingButtonFlags = oldContext.emulatingButtonFlags
+                }
+                if (oldContext.attachedTouchpadId != null) {
+                    attachedTouchpadId = oldContext.attachedTouchpadId
+                    touchpadXRange = oldContext.touchpadXRange
+                    touchpadYRange = oldContext.touchpadYRange
+                    touchpadPressureRange = oldContext.touchpadPressureRange
+                }
             }
 
             // Don't release the controller number, because we will carry it over if it is present.
@@ -498,9 +521,7 @@ class InputDeviceContext internal constructor(
         // Copy over existing controller number state
         this.assignedControllerNumber = oldContext.assignedControllerNumber
         this.reservedControllerNumber = oldContext.reservedControllerNumber
-        if (oldContext.controllerArrival.isReported) {
-            this.controllerArrival.markReported()
-        }
+        controllerArrival.copyFrom(oldContext.controllerArrival)
         this.controllerNumber = oldContext.controllerNumber
         this.controllerGyroRoutingParticipated = oldContext.controllerGyroRoutingParticipated
         this.gyroHoldActive = oldContext.gyroHoldActive

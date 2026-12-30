@@ -74,6 +74,33 @@ class CursorServiceManager(
     @Volatile
     private var touchCursorVisible = false
 
+    private var desktopMouseCaptured = false
+    private var lockedCursorVisible = true
+    private val usesAndroidCursor: Boolean
+        get() = prefConfig.usesSystemMousePointer && !desktopMouseCaptured
+
+    internal fun setDesktopMouseCaptured(captured: Boolean) {
+        if (desktopMouseCaptured == captured) return
+        desktopMouseCaptured = captured
+        touchCursorVisible = false
+        lockedCursorVisible = true
+        cursorOverlay?.hide()
+        if (captured && localModeActive) cursorOverlay?.show()
+        applyCurrentCursorOnUiThread()
+    }
+
+    internal fun positionDesktopCursor(x: Int, y: Int) {
+        if (desktopMouseCaptured && localModeActive) {
+            cursorOverlay?.updateCursorPosition(x.toFloat(), y.toFloat())
+            cursorOverlay?.show()
+        }
+    }
+
+    internal fun setLockedCursorVisible(visible: Boolean) {
+        lockedCursorVisible = visible
+        applyCurrentCursorOnUiThread()
+    }
+
     private var hostCursorVisible = false
     private var cursorStateKnown = false
     private var currentShapeId: Int? = null
@@ -212,13 +239,13 @@ class CursorServiceManager(
         cursorOverlay.x = streamView.x
         cursorOverlay.y = streamView.y
 
-        initializeLocalCursorRenderers(width, height)
+        if (!desktopMouseCaptured) initializeLocalCursorRenderers(width, height)
         postApplyCurrentCursor()
     }
 
     /** Shows the host cursor for touch because Android only draws PointerIcon for real pointers. */
     fun showTouchCursorAt(x: Float, y: Float) {
-        if (!localModeActive || !prefConfig.usesSystemMousePointer || cursorOverlay == null) return
+        if (!localModeActive || !usesAndroidCursor || cursorOverlay == null) return
 
         touchCursorVisible = true
         cursorOverlay?.show()
@@ -240,7 +267,7 @@ class CursorServiceManager(
     }
 
     fun hideTouchCursor() {
-        if (!touchCursorVisible) return
+        if (desktopMouseCaptured || !touchCursorVisible) return
 
         touchCursorVisible = false
         cursorOverlay?.hide()
@@ -372,6 +399,7 @@ class CursorServiceManager(
     }
 
     private fun updateRelativeCursorRenderers() {
+        if (desktopMouseCaptured) return
         val enabled = shouldRenderOverlay()
         for (context in relativeTouchContextMap) {
             if (context is RelativeTouchContext) {
@@ -416,7 +444,7 @@ class CursorServiceManager(
                 cursorStateKnown = cursorStateKnown,
                 hostCursorVisible = hostCursorVisible,
                 hasCursorShape = sourceShape != null,
-                usesSystemMousePointer = prefConfig.usesSystemMousePointer
+                usesSystemMousePointer = usesAndroidCursor
             )) {
             showPlaceholderSystemCursor()
             return
@@ -430,7 +458,7 @@ class CursorServiceManager(
         val source = sourceShape ?: return
         val shape = scaleShapeForView(shapeId, source)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && prefConfig.usesSystemMousePointer) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && usesAndroidCursor) {
             try {
                 streamView.pointerIcon = PointerIcon.create(
                     shape.bitmap,
@@ -442,9 +470,9 @@ class CursorServiceManager(
             }
             cursorOverlay?.setCursorBitmap(shape.bitmap, shape.hotspotX, shape.hotspotY)
             cursorOverlay?.setHostCursorVisible(touchCursorVisible)
-        } else if (shouldRenderOverlay()) {
+        } else if (desktopMouseCaptured || shouldRenderOverlay()) {
             cursorOverlay?.setCursorBitmap(shape.bitmap, shape.hotspotX, shape.hotspotY)
-            cursorOverlay?.setHostCursorVisible(true)
+            cursorOverlay?.setHostCursorVisible(!desktopMouseCaptured || lockedCursorVisible)
         }
     }
 
@@ -478,7 +506,7 @@ class CursorServiceManager(
     }
 
     private fun hideLocalPresentation() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && prefConfig.usesSystemMousePointer) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && usesAndroidCursor) {
             try {
                 streamView.pointerIcon = PointerIcon.getSystemIcon(
                     streamView.context,
@@ -491,7 +519,7 @@ class CursorServiceManager(
     }
 
     private fun showPlaceholderSystemCursor() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && prefConfig.usesSystemMousePointer) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && usesAndroidCursor) {
             try {
                 streamView.pointerIcon = PointerIcon.getSystemIcon(
                     streamView.context,
@@ -511,7 +539,7 @@ class CursorServiceManager(
     private fun restoreDefaultCursor() {
         uiCallback.runOnUi {
             if (!uiCallback.isActivityAlive()) return@runOnUi
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && prefConfig.usesSystemMousePointer) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && usesAndroidCursor) {
                 try {
                     streamView.pointerIcon = PointerIcon.getSystemIcon(
                         streamView.context,

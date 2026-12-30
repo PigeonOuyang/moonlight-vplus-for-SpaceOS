@@ -1169,6 +1169,15 @@ class ConfigurationSyncManager(private val context: Context) {
             }
         }
 
+        // Restore an untouched default without making it a new edit or tracking it as a deletion.
+        val styleKey = OscSettingsButtonStore.STYLE_KEY
+        if (sectionName == SECTION_DEFAULT_PREFERENCES && styleKey !in keys &&
+            (allowedKeys == null || styleKey in allowedKeys)) {
+            output.put(styleKey, typedValue(TYPE_STRING, OscSettingsButtonStore.DEFAULT_STYLE)
+                .put(KEY_UPDATED_AT, 0L)
+                .put(KEY_UPDATED_BY, localDeviceId))
+        }
+
         for (key in keys) {
             if (allowedKeys != null && key !in allowedKeys) continue
 
@@ -3355,6 +3364,7 @@ class ConfigurationSyncManager(private val context: Context) {
             PreferenceConfiguration.ENABLE_METERED_BITRATE_PREF_STRING,
             PreferenceConfiguration.METERED_BITRATE_PREF_STRING,
             "checkbox_absolute_mouse_mode",
+            PreferenceConfiguration.ABSOLUTE_MOUSE_LOCK_PREF_STRING,
             "list_mouse_axis_correction",
             "checkbox_audio_vibration",
             "checkbox_background_audio",
@@ -3370,11 +3380,12 @@ class ConfigurationSyncManager(private val context: Context) {
             "checkbox_enable_enhanced_touch",
             "checkbox_enable_esc_menu",
             "checkbox_enable_float_ball",
+            "checkbox_enable_10bit",
             "checkbox_enable_hdr",
             "checkbox_enable_hdr_high_brightness",
-            "checkbox_enable_host_cadence_precise_sync",
             "checkbox_hdr_brightness_override",
             "checkbox_enable_keyboard_toggle_in_native_touch",
+            PreferenceConfiguration.THREE_FINGER_PAN_ZOOM_PREF_STRING,
             "checkbox_enable_mic",
             "checkbox_enable_native_mouse_pointer",
             "checkbox_enable_perf_overlay",
@@ -3395,6 +3406,7 @@ class ConfigurationSyncManager(private val context: Context) {
             "checkbox_gamepad_motion_sensors",
             "checkbox_gamepad_touchpad_as_mouse",
             "checkbox_half_height_osc_portrait",
+            PreferenceConfiguration.HARDWARE_TOUCHPAD_AXIS_CORRECTION_PREF_STRING,
             "checkbox_host_audio",
             "checkbox_lock_screen_after_disconnect",
             "checkbox_mic_balance",
@@ -3407,7 +3419,9 @@ class ConfigurationSyncManager(private val context: Context) {
             "checkbox_mouse_wheel",
             "checkbox_multi_controller",
             "checkbox_only_show_L3R3",
+            "checkbox_optimize_hardware_touchpad",
             "list_osc_layout",
+            OscSettingsButtonStore.STYLE_KEY,
             "checkbox_reduce_refresh_rate",
             "checkbox_reverse_resolution",
             "checkbox_resume_stream",
@@ -3457,6 +3471,7 @@ class ConfigurationSyncManager(private val context: Context) {
             "list_float_ball_swipe_left_action",
             "list_float_ball_swipe_right_action",
             "list_float_ball_swipe_up_action",
+            "list_float_ball_triple_click_action",
             "list_fps",
             "list_framegen_quality_preset",
             "list_game_rumble_mode",

@@ -49,6 +49,7 @@ import com.limelight.nvstream.ConnectionContext
 import com.limelight.nvstream.http.PairingManager.PairState
 import com.limelight.nvstream.jni.MoonBridge
 
+import okhttp3.Call
 import okhttp3.ConnectionPool
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
@@ -80,9 +81,10 @@ class NvHTTP(
     serverCert: X509Certificate?,
     private val cryptoProvider: LimelightCryptoProvider,
     private val timeoutConfig: TimeoutConfig = TimeoutConfig.DEFAULT,
-    private val socketFactory: SocketFactory? = null
+    private val socketFactory: SocketFactory? = null,
+    private val invitationOnly: Boolean = false
 ) {
-    private var uniqueId: String = "0123456789ABCDEF"
+    private val uniqueId = if (invitationOnly) uniqueId else "0123456789ABCDEF"
     val pairingManager: PairingManager
     private var clientName: String? = null
 
@@ -94,6 +96,8 @@ class NvHTTP(
     private lateinit var httpClientLongConnectTimeout: OkHttpClient
     private lateinit var httpClientLongConnectNoReadTimeout: OkHttpClient
     private lateinit var httpClientShortConnectTimeout: OkHttpClient
+    private val activePairingCall = AtomicReference<Call?>()
+    @Volatile private var pairingCancelled = false
     private val activeNetworkProbeCall = AtomicReference<okhttp3.Call?>()
 
     private lateinit var defaultTrustManager: X509TrustManager
@@ -308,6 +312,8 @@ class NvHTTP(
             .readTimeout(timeoutConfig.readTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
             .connectTimeout(timeoutConfig.connectTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
             .proxy(Proxy.NO_PROXY)
+            .followRedirects(!invitationOnly)
+            .followSslRedirects(!invitationOnly)
             .build()
 
         httpClientShortConnectTimeout = httpClientLongConnectTimeout.newBuilder()
@@ -358,11 +364,16 @@ class NvHTTP(
         client: OkHttpClient,
         request: Request,
         deadline: HttpRequestDeadline? = null,
-        followRedirects: Boolean = true
+        followRedirects: Boolean = true,
+        trackPairing: Boolean = false
     ): Response {
         fun executeWith(current: OkHttpClient): Response {
             val requestClient = if (followRedirects) current else current.newBuilder().followRedirects(false).build()
             val call = requestClient.newCall(request)
+            if (trackPairing) {
+                activePairingCall.set(call)
+                if (pairingCancelled) call.cancel()
+            }
             return deadline?.execute(call) ?: call.execute()
         }
 
@@ -370,7 +381,7 @@ class NvHTTP(
             executeWith(client)
         } catch (e: SSLHandshakeException) {
             if (!shouldRetryTlsHandshake(e)) throw e
-            LimeLog.warning("${request.url} -> TLS handshake failed; rebuilding HTTP client and retrying once")
+            if (!invitationOnly) LimeLog.warning("${request.url} -> TLS handshake failed; rebuilding HTTP client and retrying once")
             executeWith(rebuildHttpClientsAfterTlsFailure(client))
         }
     }
@@ -543,7 +554,13 @@ class NvHTTP(
         }
     }
 
-    private fun getCompleteUrl(baseUrl: HttpUrl, path: String, query: String?, displayName: String? = null): HttpUrl {
+    private fun getCompleteUrl(
+        baseUrl: HttpUrl,
+        path: String,
+        query: String?,
+        displayName: String? = null,
+        requestUid: String = uniqueId
+    ): HttpUrl {
         return baseUrl.newBuilder()
             .addPathSegment(path)
             .query(query)
@@ -552,7 +569,7 @@ class NvHTTP(
                     addQueryParameter("display_name", it)
                 }
             }
-            .addQueryParameter("uniqueid", uniqueId)
+            .addQueryParameter("uniqueid", requestUid)
             .addQueryParameter("clientname", clientName)
             .addQueryParameter("uuid", UUID.randomUUID().toString())
             .build()
@@ -565,12 +582,13 @@ class NvHTTP(
         path: String,
         query: String? = null,
         displayName: String? = null,
-        deadline: HttpRequestDeadline? = null
+        deadline: HttpRequestDeadline? = null,
+        requestUid: String = uniqueId
     ): ResponseBody {
-        val completeUrl = getCompleteUrl(baseUrl, path, query, displayName)
+        val completeUrl = getCompleteUrl(baseUrl, path, query, displayName, requestUid)
         val request = Request.Builder().url(completeUrl).get().build()
         val pinnedRoute = serverCert != null && baseUrl.isHttps && (path == "serverinfo" || path == "applist")
-        val response = executeRequest(client, request, deadline, followRedirects = !pinnedRoute)
+        val response = executeRequest(client, request, deadline, followRedirects = !pinnedRoute, trackPairing = path == "pair")
         val body = response.body
 
         if (response.isSuccessful) {
@@ -593,19 +611,20 @@ class NvHTTP(
         path: String,
         query: String? = null,
         displayName: String? = null,
-        deadline: HttpRequestDeadline? = null
+        deadline: HttpRequestDeadline? = null,
+        requestUid: String = uniqueId
     ): String {
         try {
-            val respString = openHttpConnection(client, baseUrl, path, query, displayName, deadline).use { it.string() }
+            val respString = openHttpConnection(client, baseUrl, path, query, displayName, deadline, requestUid = requestUid).use { it.string() }
 
-            if (verbose && path != "serverinfo") {
-                LimeLog.info("${getCompleteUrl(baseUrl, path, query, displayName)} -> $respString")
+            if (verbose && !invitationOnly && path != "serverinfo") {
+                LimeLog.info("${getCompleteUrl(baseUrl, path, query, displayName, requestUid)} -> $respString")
             }
 
             return respString
         } catch (e: IOException) {
-            if (verbose && path != "serverinfo") {
-                LimeLog.warning("${getCompleteUrl(baseUrl, path, query, displayName)} -> ${e.message}")
+            if (verbose && !invitationOnly && path != "serverinfo") {
+                LimeLog.warning("${getCompleteUrl(baseUrl, path, query, displayName, requestUid)} -> ${e.message}")
                 e.printStackTrace()
             }
             throw e
@@ -747,20 +766,41 @@ class NvHTTP(
         }
     }
 
-    @Throws(HostHttpResponseException::class, IOException::class, InterruptedException::class)
-    internal fun executePairingCommand(additionalArguments: String, enableReadTimeout: Boolean): String {
-        return openHttpConnectionToString(
-            if (enableReadTimeout) httpClientLongConnectTimeout else httpClientLongConnectNoReadTimeout,
-            baseUrlHttp, "pair", "devicename=roth&updateState=1&$additionalArguments"
-        )
+    // Sunshine keys pending PIN requests and later handshake steps by uniqueid.
+    // Keep the legacy identity for other hosts and for requests outside this attempt.
+    internal fun beginPairing(serverInfo: String): PairingAttempt {
+        val uid = if (!invitationOnly && getSunshineVersion(serverInfo).isNullOrBlank()) {
+            uniqueId
+        } else {
+            UUID.randomUUID().toString().replace("-", "").take(16)
+        }
+        return PairingAttempt(uid)
     }
 
-    @Throws(HostHttpResponseException::class, IOException::class, InterruptedException::class)
-    internal fun executePairingChallenge(): String {
-        return openHttpConnectionToString(
-            httpClientLongConnectTimeout, getHttpsUrl(true),
-            "pair", "devicename=roth&updateState=1&phrase=pairchallenge"
-        )
+    internal inner class PairingAttempt(private val uid: String) {
+        fun command(additionalArguments: String, enableReadTimeout: Boolean): String {
+            return openHttpConnectionToString(
+                if (enableReadTimeout) httpClientLongConnectTimeout else httpClientLongConnectNoReadTimeout,
+                baseUrlHttp, "pair", "devicename=roth&updateState=1&$additionalArguments", requestUid = uid
+            )
+        }
+
+        fun challenge(): String {
+            return openHttpConnectionToString(
+                httpClientLongConnectTimeout, getHttpsUrl(true),
+                "pair", "devicename=roth&updateState=1&phrase=pairchallenge", requestUid = uid
+            )
+        }
+
+        fun unpair() {
+            openHttpConnectionToString(httpClientLongConnectTimeout, baseUrlHttp, "unpair", requestUid = uid)
+        }
+    }
+
+    /** Permanently cancels pairing on this attempt's HTTP client. */
+    internal fun cancelPairing() {
+        pairingCancelled = true
+        activePairingCall.get()?.cancel()
     }
 
     @Throws(IOException::class, InterruptedException::class)
@@ -925,7 +965,7 @@ class NvHTTP(
     }
 
     @Throws(IOException::class, XmlPullParserException::class, InterruptedException::class)
-    fun launchApp(context: ConnectionContext, verb: String, appId: Int, enableHdr: Boolean): Boolean {
+    fun launchApp(context: ConnectionContext, verb: String, appId: Int, enableHdr: Boolean, resumeInstance: Long = 0L): Boolean {
         if (appId == NvApp.DESKTOP_APP_ID && !context.supportsDesktopSpecialApp) {
             LimeLog.warning("Refusing Desktop special app launch without DesktopSpecialAppSupport")
             return false
@@ -977,6 +1017,7 @@ class NvHTTP(
         if (!context.isNvidiaServerSoftware) {
             streamConfig.hostGamepad?.let { queryParams += "&gamepad=$it" }
         }
+        if (resumeInstance > 0) queryParams += "&resumeInstance=$resumeInstance"
         queryParams += MoonBridge.getLaunchUrlQueryParameters()
 
         val xmlStr = openHttpConnectionToString(
@@ -989,6 +1030,8 @@ class NvHTTP(
         return if ((verb == "launch" && getXmlString(xmlStr, "gamesession", true) != "0") ||
             (verb == "resume" && getXmlString(xmlStr, "resume", true) != "0")
         ) {
+            context.appInstance = getXmlString(xmlStr, "appInstance", false)?.toLongOrNull() ?: 0L
+            if (resumeInstance > 0 && context.appInstance != resumeInstance) return false
             context.rtspSessionUrl = getXmlString(xmlStr, "sessionUrl0", false)
             true
         } else {

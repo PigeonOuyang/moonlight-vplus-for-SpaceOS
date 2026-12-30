@@ -90,6 +90,7 @@ import com.limelight.ui.showAppInfoSheet
 import rikka.shizuku.Shizuku
 import com.limelight.utils.AppTheme
 import com.limelight.LimeLog
+import com.limelight.BuildConfig
 import com.limelight.PcView
 import com.limelight.R
 import com.limelight.nvstream.http.AdaptiveBitrateService
@@ -1994,18 +1995,13 @@ open class StreamSettings : SettingsActivityBase() {
             }
         }
 
-        private fun updateHostCadencePreciseSyncVisibility(framePacingValue: String? = null) {
-            val hostCadencePref = findPreference<CheckBoxPreference>(
-                PreferenceConfiguration.ENABLE_HOST_CADENCE_PRECISE_SYNC_STRING
-            ) ?: return
+        private fun updateReduceRefreshRateVisibility() {
             val prefs = PreferenceManager.getDefaultSharedPreferences(requireActivity())
-            val selectedFramePacing = framePacingValue
-                ?: prefs.getString(
-                    PreferenceConfiguration.FRAME_PACING_PREF_STRING,
-                    PreferenceConfiguration.DEFAULT_FRAME_PACING
-                )
+            val selectedFramePacing = prefs.getString(
+                PreferenceConfiguration.FRAME_PACING_PREF_STRING,
+                PreferenceConfiguration.DEFAULT_FRAME_PACING
+            )
 
-            updateRuntimeVisibility(hostCadencePref, selectedFramePacing == "precise-sync")
             updateRuntimeVisibility(
                 findPreference("checkbox_reduce_refresh_rate"),
                 selectedFramePacing == "balanced",
@@ -2297,9 +2293,24 @@ open class StreamSettings : SettingsActivityBase() {
                     child is DisplayChoicePreference -> applyHighlightedSummary(child, valueText, disabledAccent) {
                         it.currentLabel
                     }
-                    child is ListPreference -> applyHighlightedSummary(child, valueText, disabledAccent) {
-                        val entry = it.entry?.toString()
-                        if (entry.isNullOrBlank()) "—" else entry
+                    child is ListPreference -> {
+                        val originalSummary = child.summary?.toString()?.takeIf { it.isNotBlank() }
+                        applyHighlightedSummary(
+                            child,
+                            valueText,
+                            disabledAccent,
+                            { preference ->
+                                val entry = preference.entry?.toString()
+                                if (entry.isNullOrBlank()) "—" else entry
+                            },
+                        ) { preference ->
+                            // 主机指针操作模式的第二行改为当前模式的说明，与游戏内「操作方式」共用文案。
+                            if (preference.key == PreferenceConfiguration.NATIVE_MOUSE_MODE_PRESET_PREF_STRING) {
+                                touchModeDescription(preference.value)
+                            } else {
+                                originalSummary
+                            }
+                        }
                     }
                     child is SeekBarPreference -> applyHighlightedSummary(child, valueText, disabledAccent) {
                         val display = it.formatDisplayValue(it.currentValue)
@@ -2312,6 +2323,20 @@ open class StreamSettings : SettingsActivityBase() {
                 }
             }
         }
+
+        /**
+         * 「主机指针操作模式」第二行说明：当前选中模式的说明。
+         * 文案与游戏内「操作方式」共用，保证两处对同一种模式的描述一致。
+         */
+        private fun touchModeDescription(value: String?): CharSequence? =
+            when (TouchModePreset.fromPreferenceValue(value)) {
+                TouchModePreset.ENHANCED -> getString(R.string.game_menu_touch_mode_enhanced_summary)
+                TouchModePreset.CLASSIC -> getString(R.string.game_menu_touch_mode_classic_summary)
+                TouchModePreset.TRACKPAD -> getString(R.string.game_menu_touch_mode_trackpad_summary)
+                TouchModePreset.NATIVE -> getString(R.string.game_menu_touch_mode_native_mouse_summary)
+                // 旧版遗留的自定义组合没有单一模式可描述，退回面板的通用说明。
+                null -> getString(R.string.summary_list_native_mouse_mode_preset)
+            }
 
         /**
          * 给 Preference 装上一个 SummaryProvider：
@@ -3645,6 +3670,9 @@ open class StreamSettings : SettingsActivityBase() {
 
             // Hide remote desktop mouse mode on pre-Oreo (which doesn't have pointer capture)
             // and NVIDIA SHIELD devices (which support raw mouse input in pointer capture mode)
+            if (!PreferenceConfiguration.supportsDesktopMouseMode(requireContext()) || com.limelight.BuildConfig.ROOT_BUILD) {
+                findPreference<Preference>(PreferenceConfiguration.ABSOLUTE_MOUSE_LOCK_PREF_STRING)?.let { it.parent?.removePreference(it) }
+            }
             if (!PreferenceConfiguration.supportsDesktopMouseMode(requireContext())) {
                 findPreference<Preference>(PreferenceConfiguration.ABSOLUTE_MOUSE_MODE_PREF_STRING)?.let { it.parent?.removePreference(it) }
             }
@@ -4444,6 +4472,21 @@ open class StreamSettings : SettingsActivityBase() {
 
         /** Reapplies preference presentation derived from the changed stored value. */
         private fun refreshSettingsPresentation(changedKey: String? = null) {
+            if (changedKey == null || changedKey == PreferenceConfiguration.VIDEO_FORMAT_PREF_STRING ||
+                changedKey == PreferenceConfiguration.ENABLE_HDR_PREF_STRING ||
+                changedKey == PreferenceConfiguration.ENABLE_10BIT_PREF_STRING) {
+                val prefs = preferenceManager.sharedPreferences
+                val supported = PreferenceConfiguration.getVideoFormatValue(prefs).supportsSdr10
+                val hdr = prefs?.getBoolean(PreferenceConfiguration.ENABLE_HDR_PREF_STRING, false) == true &&
+                    findPreference<Preference>(PreferenceConfiguration.ENABLE_HDR_PREF_STRING) != null
+                findPreference<CheckBoxPreference>(PreferenceConfiguration.ENABLE_10BIT_PREF_STRING)?.apply {
+                    // Display the effective value without replacing the stored SDR preference.
+                    isPersistent = false
+                    isChecked = supported && (hdr || prefs?.getBoolean(key, false) == true)
+                    isPersistent = true
+                    isEnabled = supported && !hdr
+                }
+            }
             if (changedKey == null || changedKey in setOf(
                     "list_ds5_simulation_mode", "list_host_gamepad_selection",
                     PreferenceConfiguration.GAME_RUMBLE_MODE_PREF_STRING,
@@ -4455,6 +4498,14 @@ open class StreamSettings : SettingsActivityBase() {
             }
             if (changedKey == null || changedKey in LegacySettingsModeStore.modeKeys) {
                 refreshModeSelectors()
+            }
+            if (changedKey == null || changedKey in setOf(
+                    "checkbox_optimize_hardware_touchpad",
+                    PreferenceConfiguration.ABSOLUTE_MOUSE_MODE_PREF_STRING,
+                    PreferenceConfiguration.ENABLE_NATIVE_MOUSE_POINTER_PREF_STRING,
+                    PreferenceConfiguration.NATIVE_MOUSE_MODE_PRESET_PREF_STRING,
+                )) {
+                updateTouchpadPreferences()
             }
             if (changedKey == null || changedKey in setOf(
                     "checkbox_adaptive_bitrate", "list_abr_mode",
@@ -4486,7 +4537,7 @@ open class StreamSettings : SettingsActivityBase() {
             if (changedKey == null ||
                 changedKey == PreferenceConfiguration.FRAME_PACING_PREF_STRING
             ) {
-                updateHostCadencePreciseSyncVisibility()
+                updateReduceRefreshRateVisibility()
             }
             if (changedKey == null ||
                 changedKey == PreferenceConfiguration.GAME_RUMBLE_MODE_PREF_STRING
@@ -4506,6 +4557,42 @@ open class StreamSettings : SettingsActivityBase() {
                 visibilityController.refreshSearch()
                 refreshSearchPresentation()
             }
+        }
+
+        /** The touchpad rows depend on the parent switch and on the effective mouse pointer mode. */
+        private fun updateTouchpadPreferences() {
+            val prefs = preferenceManager.sharedPreferences ?: return
+            // Root builds route touchpads through the evdev capture provider, which has no axis swap.
+            updateRuntimeVisibility(
+                findPreference(PreferenceConfiguration.HARDWARE_TOUCHPAD_AXIS_CORRECTION_PREF_STRING),
+                !BuildConfig.ROOT_BUILD,
+            )
+
+            val touchpad = findPreference<CheckBoxPreference>("checkbox_optimize_hardware_touchpad") ?: return
+            val hasTouchscreen = requireContext().packageManager.hasSystemFeature(
+                PackageManager.FEATURE_TOUCHSCREEN
+            )
+            val touchMode = modeStore.touchState(hasTouchscreen)
+            val desktopModeSupported = PreferenceConfiguration.supportsDesktopMouseMode(requireContext())
+            val desktopModeEnabled = prefs.getBoolean(
+                PreferenceConfiguration.ABSOLUTE_MOUSE_MODE_PREF_STRING, false
+            )
+            val externalMouseMode = ExternalMouseMode.resolve(
+                externalMouseSelected = touchMode.nativeMousePointer,
+                desktopModeSupported = desktopModeSupported,
+                desktopModeEnabled = desktopModeEnabled,
+            )
+            // Pre-Oreo and SHIELD devices keep the system pointer without exposing the remote
+            // desktop switch, so the hint must only name a control the user can actually turn off.
+            val conflictsWithRemoteDesktop = externalMouseMode == ExternalMouseMode.SYSTEM_POINTER &&
+                desktopModeSupported && desktopModeEnabled
+            touchpad.setSummary(
+                if (prefs.getBoolean("checkbox_optimize_hardware_touchpad", false) && conflictsWithRemoteDesktop) {
+                    R.string.summary_optimize_hardware_touchpad_system_pointer
+                } else {
+                    R.string.summary_optimize_hardware_touchpad
+                }
+            )
         }
 
         private fun updateHapticsPreferences() {
