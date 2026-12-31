@@ -1368,10 +1368,12 @@
         <Preference
             android:key="about_us"
             android:title="@string/title_about_us" />
+        <!-- [PLACEHOLDER] 官方合作联系入口临时隐藏
         <Preference
             android:key="partnership"
             android:title="@string/partnership_title"
             android:summary="@string/partnership_summary" />
+        -->
         <Preference
             android:key="open_source_notices"
             android:title="@string/open_source_title"
@@ -1384,7 +1386,9 @@
             android:key="pref_developer_unlock"
             android:title="@string/title_developer_unlock"
             android:summary="@string/summary_developer_unlock_locked" />
+        <!-- [PLACEHOLDER] 赞助二维码面板临时隐藏
         <com.limelight.preferences.SponsorPreference
             android:key="sponsor_panel" />
+        -->
     </PreferenceCategory>
 </PreferenceScreen>

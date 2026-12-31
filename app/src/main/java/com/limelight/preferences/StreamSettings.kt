@@ -4043,10 +4043,12 @@ open class StreamSettings : SettingsActivityBase() {
                         true
                     }
 
+            /* [PLACEHOLDER] 官方合作联系入口已禁用
             findPreference<Preference>("partnership")?.setOnPreferenceClickListener {
                 PartnershipDialog.show(requireActivity())
                 true
             }
+            */
 
             findPreference<Preference>("open_source_notices")!!.onPreferenceClickListener =
                     Preference.OnPreferenceClickListener {

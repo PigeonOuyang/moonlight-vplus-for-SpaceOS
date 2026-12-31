@@ -46,7 +46,7 @@ object AboutDialogLauncher {
 
     private const val OFFICIAL_SITE_CN_URL = "https://www.alkaidlab.cn/"
     private const val OFFICIAL_SITE_GLOBAL_URL = "https://www.alkaidlab.com/"
-    private const val GITHUB_URL = "https://github.com/qiin2333/moonlight-vplus"
+    private const val GITHUB_URL = "https://github.com/PigeonOuyang/moonlight-vplus-for-SpaceOS"
     private const val BILIBILI_URL = "https://space.bilibili.com/3747591091129910"
     private const val FOUNDATION_SUNSHINE_URL =
         "https://github.com/AlkaidLab/foundation-sunshine"
@@ -99,19 +99,29 @@ object AboutDialogLauncher {
                     HandbookLauncher.openIndex(context)
                 },
                 onEcosystem = { showEcosystemDialog(context) },
+                /* [PLACEHOLDER] 官方合作联系入口暂不可用
                 onPartnership = { showPartnership(context, state) },
+                */
+                onPartnership = {},
                 onOpenSource = {
                     d.dismiss()
                     OpenSourceNoticesActivity.open(context)
                 },
+                /* [PLACEHOLDER] 官方 B 站入口暂不可跳转
                 onBilibili = { if (BrowserOnlyLauncher.open(context, BILIBILI_URL)) d.dismiss() },
+                */
+                onBilibili = {},
                 onGithub = { if (BrowserOnlyLauncher.open(context, GITHUB_URL)) d.dismiss() },
+                /* [PLACEHOLDER] QQ 群/官网入口暂不可跳转
                 onQq = { if (openQqGroup(context)) d.dismiss() },
                 onSite = {
                     if (BrowserOnlyLauncher.open(context, officialSiteUrl(currentLocale(context)))) {
                         d.dismiss()
                     }
                 },
+                */
+                onQq = {},
+                onSite = {},
                 onClose = { d.cancel() },
                 initialFocusIndex = state.mainFocusIndex,
                 focusRequestGeneration = state.mainFocusRequestGeneration.intValue,

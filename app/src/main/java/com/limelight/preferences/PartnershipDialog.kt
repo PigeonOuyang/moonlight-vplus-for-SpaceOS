@@ -10,7 +10,9 @@ import com.limelight.R
 import com.limelight.utils.AppDialogStyler
 
 internal object PartnershipDialog {
-    private const val EMAIL = "alkaidlab@sky-hua.xyz"
+    // [PLACEHOLDER] 官方合作联系邮箱已临时隐藏
+    // private const val EMAIL = "alkaidlab@sky-hua.xyz"
+    private const val EMAIL = ""
 
     fun show(context: Context): AlertDialog {
         val dialog = AlertDialog.Builder(context, R.style.AppDialogStyle)
