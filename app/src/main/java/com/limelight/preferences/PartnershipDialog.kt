@@ -10,7 +10,7 @@ import com.limelight.R
 import com.limelight.utils.AppDialogStyler
 
 internal object PartnershipDialog {
-    // [PLACEHOLDER] 官方合作联系邮箱已临时隐藏
+    // [PLACEHOLDER] 正式发布前先隐藏官方合作联系邮箱
     // private const val EMAIL = "alkaidlab@sky-hua.xyz"
     private const val EMAIL = ""
 

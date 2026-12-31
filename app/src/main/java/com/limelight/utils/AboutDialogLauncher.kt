@@ -99,7 +99,7 @@ object AboutDialogLauncher {
                     HandbookLauncher.openIndex(context)
                 },
                 onEcosystem = { showEcosystemDialog(context) },
-                /* [PLACEHOLDER] 官方合作联系入口暂不可用
+                /* [PLACEHOLDER] 正式发布前先隐藏官方合作联系入口
                 onPartnership = { showPartnership(context, state) },
                 */
                 onPartnership = {},
@@ -107,12 +107,12 @@ object AboutDialogLauncher {
                     d.dismiss()
                     OpenSourceNoticesActivity.open(context)
                 },
-                /* [PLACEHOLDER] 官方 B 站入口暂不可跳转
+                /* [PLACEHOLDER] 正式发布前先隐藏官方 B 站入口
                 onBilibili = { if (BrowserOnlyLauncher.open(context, BILIBILI_URL)) d.dismiss() },
                 */
                 onBilibili = {},
                 onGithub = { if (BrowserOnlyLauncher.open(context, GITHUB_URL)) d.dismiss() },
-                /* [PLACEHOLDER] QQ 群/官网入口暂不可跳转
+                /* [PLACEHOLDER] 正式发布前先隐藏 QQ 群/官网入口
                 onQq = { if (openQqGroup(context)) d.dismiss() },
                 onSite = {
                     if (BrowserOnlyLauncher.open(context, officialSiteUrl(currentLocale(context)))) {
