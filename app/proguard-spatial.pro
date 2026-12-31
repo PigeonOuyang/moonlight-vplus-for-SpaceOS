@@ -29,6 +29,7 @@
 -keep class com.limelight.spatial.PerformanceWindowActivity { *; }
 -keep class com.limelight.spatial.JitterWindowActivity { *; }
 -keep class com.limelight.spatial.PerformanceLayerPlacement { *; }
+-keep class com.limelight.spatial.WindowStreamBuildMarker { *; }
 -keep class com.limelight.spatial.PerformanceLayerPlacement$* { *; }
 -keep class com.limelight.spatial.PerformanceNativeDrag { *; }
 -keep class com.limelight.PerformanceOverlayManager { *; }

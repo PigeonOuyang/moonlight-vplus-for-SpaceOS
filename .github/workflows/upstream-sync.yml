@@ -15,44 +15,79 @@ concurrency:
 
 jobs:
   sync:
-    name: 同步上游 master
+    name: 无冲突同步上游并更新分支
     if: github.repository == 'PigeonOuyang/moonlight-vplus-for-SpaceOS' && github.ref == 'refs/heads/spaceos'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
-      - name: 检出 Fork 的 master
+      - name: 检出 Fork 历史
         uses: actions/checkout@v5
         with:
-          ref: master
+          ref: spaceos
           fetch-depth: 0
           submodules: false
 
-      - name: 快进同步上游
+      - name: 快进 master 并无冲突同步适配分支
         shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git remote add upstream https://github.com/qiin2333/moonlight-vplus.git
           git fetch --no-tags upstream \
             refs/heads/master:refs/remotes/upstream/master
-          before=$(git rev-parse HEAD)
-          after=$(git rev-parse refs/remotes/upstream/master)
+          git fetch --no-tags origin \
+            refs/heads/master:refs/remotes/origin/master \
+            refs/heads/spaceos:refs/remotes/origin/spaceos \
+            refs/heads/feature/spaceos-window-streaming:refs/remotes/origin/feature/spaceos-window-streaming
+          upstream=$(git rev-parse refs/remotes/upstream/master)
+          summary="$RUNNER_TEMP/upstream-sync-summary.md"
+          : > "$summary"
+          echo "### 上游同步结果" >> "$summary"
+          echo >> "$summary"
 
-          if [[ "$before" == "$after" ]]; then
-            echo 'master 已与上游一致。' >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+          # 1) fork 的 master 继续作为上游镜像
+          old_master=$(git rev-parse refs/remotes/origin/master)
+          if [[ "$old_master" == "$upstream" ]]; then
+            echo "- master：已与上游一致（\`${upstream:0:8}\`）" >> "$summary"
+          elif git merge-base --is-ancestor "$old_master" "$upstream"; then
+            git push origin "$upstream:refs/heads/master"
+            echo "- master：已快进到上游 \`${upstream:0:8}\`" >> "$summary"
+          else
+            echo "::warning title=Upstream sync::Fork master 与上游分叉，已跳过 master 更新"
+            echo "- master：与上游分叉，已跳过" >> "$summary"
           fi
 
-          if ! git merge-base --is-ancestor HEAD refs/remotes/upstream/master; then
-            echo '::error::Fork 的 master 与上游分叉，请检查分支历史后手动处理。'
+          # 2) 适配分支只做无冲突合并，遇到冲突立即中止且不推送
+          failed=0
+          for branch in spaceos feature/spaceos-window-streaming; do
+            git checkout -B "$branch" "refs/remotes/origin/$branch" >/dev/null 2>&1
+            if git merge-base --is-ancestor "$upstream" HEAD; then
+              echo "- \`$branch\`：已包含上游 \`${upstream:0:8}\`，无需同步" >> "$summary"
+              continue
+            fi
+            if git merge --no-edit "$upstream" >/dev/null 2>&1; then
+              if [[ "$branch" == "spaceos" && ! -f SPATIAL.md ]]; then
+                echo "::error title=Upstream sync::合并后缺少 SPATIAL.md，已回滚"
+                git reset --hard "refs/remotes/origin/$branch"
+                echo "- \`$branch\`：合并后缺少 SPATIAL.md，已回滚" >> "$summary"
+                failed=1
+                continue
+              fi
+              git push origin "HEAD:refs/heads/$branch"
+              echo "- \`$branch\`：无冲突合入上游 \`${upstream:0:8}\` → \`$(git rev-parse --short HEAD)\`" >> "$summary"
+            else
+              git merge --abort >/dev/null 2>&1 || true
+              echo "::warning title=Upstream sync::\`$branch\` 合并上游 \`${upstream:0:8}\` 存在冲突，已中止且未推送"
+              echo "- \`$branch\`：与上游 \`${upstream:0:8}\` 存在冲突，已中止且未推送" >> "$summary"
+              failed=1
+            fi
+          done
+
+          cat "$summary" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$failed" -ne 0 ]]; then
+            echo "::error title=Upstream sync::部分分支合并冲突，请手动处理后再次同步。"
             exit 1
           fi
-
-          git merge --ff-only refs/remotes/upstream/master
-          git push origin HEAD:refs/heads/master
-          {
-            echo '### 上游同步完成'
-            echo
-            echo "- master：\`$before\` → \`$after\`"
-            echo '- spaceos 保持原样，适配分支需另行合入并验证。'
-            echo '- 使用 GITHUB_TOKEN 推送，不自动触发 master 的 push 工作流。'
-          } >> "$GITHUB_STEP_SUMMARY"
