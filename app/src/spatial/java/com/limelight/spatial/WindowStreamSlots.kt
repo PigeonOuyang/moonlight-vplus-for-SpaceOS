@@ -35,10 +35,7 @@ object WindowStreamSlots {
     internal const val SDK_EXTRA_DATA_BUNDLE = "pico_os_extra_data_bundle"
     private const val SDK_EXTRA_PARAMS = "pico_os_params"
     private const val SLOT_LOCK_DIR = "window_stream_slots"
-    private const val CLOSE_ALL_MARKER = "close_all.marker"
     private const val RESERVATION_TIMEOUT_MS = 5_000L
-    const val ACTION_CLOSE_ALL_WINDOW_STREAMS = "com.limelight.action.CLOSE_ALL_WINDOW_STREAMS"
-    private const val CLOSE_WAIT_TIMEOUT_MS = 800L
 
     val containerIds: List<String> = (1..SLOT_COUNT).map { "MoonlightWindow$it" }
 
@@ -122,47 +119,6 @@ object WindowStreamSlots {
         pendingReservations.remove(slot)
     }
 
-    private fun closeAllMarker(context: Context): File =
-        File(File(context.filesDir, SLOT_LOCK_DIR).apply { mkdirs() }, CLOSE_ALL_MARKER)
-
-    /** Returns true when the main stream requested all window streams to close. */
-    fun isCloseAllRequested(context: Context): Boolean =
-        closeAllMarker(context.applicationContext ?: context).exists()
-
-    /** Clears a previous close-all request when the main process launches a fresh window stream. */
-    fun clearCloseAllRequest(context: Context) {
-        runCatching { closeAllMarker(context.applicationContext ?: context).delete() }
-    }
-
-    /**
-     * Called when the main stream is paused/ended: tells every window-stream process to
-     * close quietly (returning its host window like a normal SpaceOS window close) and
-     * waits briefly for the slot locks to be released, so no connection-terminated dialog
-     * is shown for child windows.
-     */
-    fun requestCloseAllWindowStreams(context: Context) {
-        val appContext = context.applicationContext ?: context
-        val anyOccupied = (0 until SLOT_COUNT).any { !isSlotLockFree(appContext, it) }
-        runCatching {
-            closeAllMarker(appContext).writeText(SystemClock.uptimeMillis().toString())
-        }.onFailure {
-            LimeLog.warning("Window stream close-all marker failed: ${it.message}")
-        }
-        runCatching {
-            appContext.sendBroadcast(
-                Intent(ACTION_CLOSE_ALL_WINDOW_STREAMS).setPackage(appContext.packageName)
-            )
-        }.onFailure {
-            LimeLog.warning("Window stream close-all broadcast failed: ${it.message}")
-        }
-        if (!anyOccupied) return
-        val deadline = SystemClock.uptimeMillis() + CLOSE_WAIT_TIMEOUT_MS
-        while (SystemClock.uptimeMillis() < deadline) {
-            if ((0 until SLOT_COUNT).all { isSlotLockFree(appContext, it) }) break
-            SystemClock.sleep(25)
-        }
-    }
-
     /**
      * Launches a new window-stream window in a free slot. [baseIntent] is the
      * existing stream/connection intent; all of its extras are preserved.
@@ -176,7 +132,7 @@ object WindowStreamSlots {
     ): Boolean {
         val appContext = context.applicationContext ?: context
         initialize(appContext)
-        clearCloseAllRequest(appContext)
+        WindowStreamCloseCoordinator.clearCloseAllRequest(appContext)
         val slot = allocateSlot() ?: run {
             LimeLog.warning("Window stream slot pool exhausted")
             return false

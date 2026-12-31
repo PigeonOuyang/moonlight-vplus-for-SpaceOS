@@ -76,7 +76,7 @@ import com.limelight.preferences.LegacySettingsModeStore
 import com.limelight.preferences.PreferenceConfiguration
 import com.limelight.services.StreamNotificationService
 import com.limelight.spatial.WindowStreamContract
-import com.limelight.spatial.WindowStreamSlots
+import com.limelight.spatial.WindowStreamCloseCoordinator
 import com.limelight.spatial.WindowStreamHostPolicy
 import com.limelight.ui.CursorView
 import com.limelight.ui.ControllerMouseHud
@@ -988,13 +988,13 @@ open class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         if (!isWindowStream || windowStreamCloseReceiver != null) return
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
-                if (intent?.action == WindowStreamSlots.ACTION_CLOSE_ALL_WINDOW_STREAMS) {
+                if (intent?.action == WindowStreamCloseCoordinator.ACTION_CLOSE_ALL_WINDOW_STREAMS) {
                     closeWindowStreamForMainStreamEnd()
                 }
             }
         }
         try {
-            val filter = IntentFilter(WindowStreamSlots.ACTION_CLOSE_ALL_WINDOW_STREAMS)
+            val filter = IntentFilter(WindowStreamCloseCoordinator.ACTION_CLOSE_ALL_WINDOW_STREAMS)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
             } else {
@@ -2532,7 +2532,7 @@ open class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
             windowStreamClosing = true
             unregisterWindowStreamCloseReceiver()
         } else if (isFinishing && !isChangingConfigurations) {
-            WindowStreamSlots.requestCloseAllWindowStreams(this)
+            WindowStreamCloseCoordinator.requestCloseAllWindowStreams(this)
         }
         windowStreamSyncRunning = false
         windowStreamSyncThread?.interrupt()
@@ -3324,7 +3324,7 @@ open class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         runOnUiThread {
             if (destroying || isFinishing || !streamSession.hasAttemptedConnection || isChangingResolution ||
                 resolutionSwitchController.connectionTerminated(errorCode)) return@runOnUiThread
-            if (isWindowStream && WindowStreamSlots.isCloseAllRequested(this@Game)) {
+            if (isWindowStream && WindowStreamCloseCoordinator.isCloseAllRequested(this@Game)) {
                 closeWindowStreamForMainStreamEnd()
                 return@runOnUiThread
             }
@@ -4898,7 +4898,7 @@ open class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
 
     fun disconnect() {
         if (!isWindowStream) {
-            WindowStreamSlots.requestCloseAllWindowStreams(this)
+            WindowStreamCloseCoordinator.requestCloseAllWindowStreams(this)
         }
         performanceOverlayManager?.cancelPendingTasks()
         finish()
@@ -5390,7 +5390,7 @@ open class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
             }
 
             try {
-                if (WindowStreamSlots.isCloseAllRequested(this@Game)) {
+                if (WindowStreamCloseCoordinator.isCloseAllRequested(this@Game)) {
                     closeWindowStreamForMainStreamEnd()
                     return@Thread
                 }
@@ -5407,7 +5407,7 @@ open class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
                     loadIcon(initialIcon)
                 }
                 while (windowStreamSyncRunning && !destroying && !isFinishing && conn === connection) {
-                    if (WindowStreamSlots.isCloseAllRequested(this@Game)) {
+                    if (WindowStreamCloseCoordinator.isCloseAllRequested(this@Game)) {
                         closeWindowStreamForMainStreamEnd()
                         break
                     }
@@ -5419,7 +5419,7 @@ open class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
                     var slept = 0L
                     while (slept < WINDOW_STREAM_SYNC_INTERVAL_MS && windowStreamSyncRunning &&
                         !destroying && !isFinishing && conn === connection) {
-                        if (WindowStreamSlots.isCloseAllRequested(this@Game)) {
+                        if (WindowStreamCloseCoordinator.isCloseAllRequested(this@Game)) {
                             closeWindowStreamForMainStreamEnd()
                             return@Thread
                         }
