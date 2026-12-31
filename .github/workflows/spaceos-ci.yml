@@ -2,9 +2,9 @@ name: SpaceOS CI
 
 on:
   push:
-    branches: [spaceos]
+    branches: [spaceos, feature/spaceos-window-streaming]
   pull_request:
-    branches: [spaceos, master]
+    branches: [spaceos, master, feature/spaceos-window-streaming]
   workflow_dispatch:
 
 permissions:
@@ -49,6 +49,9 @@ jobs:
           --tests '*StreamControlPlacementTest'
           --tests 'com.limelight.binding.audio.*'
           --tests 'com.limelight.spatial.Pico*'
+          --tests 'com.limelight.spatial.WindowPullOutLogicTest'
+          --tests 'com.limelight.nvstream.http.SunshineWindowHostTest'
+          --tests 'com.limelight.preferences.PerformancePreferencesTest'
           --stacktrace
 
       - name: 验证普通 Android 变体与音频触觉兼容性
