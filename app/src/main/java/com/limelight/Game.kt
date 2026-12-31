@@ -627,6 +627,10 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         }
 
         streamView = findViewById(R.id.surfaceView)
+        // A dialog can return focus to the view without another Activity focus callback.
+        streamView.viewTreeObserver.addOnWindowFocusChangeListener { focused ->
+            if (focused) recoverControllerWindowFocus()
+        }
         streamView.viewTreeObserver.addOnGlobalFocusChangeListener { _, _ ->
             val focused = controllerManager?.pageConfigController?.hasNavigationFocus() == true
             if (focused != crownConfigHasFocus) {
@@ -2496,6 +2500,16 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         activeGameMenu?.isShowing() == true || Dialog.hasVisibleDialog() ||
             crownConfigHasFocus || crownInputDialog?.isShowing == true || hostUnlockController?.isOverlayVisible == true
 
+    internal fun recoverControllerWindowFocus() {
+        if (!::controllerHandler.isInitialized || destroying || isFinishing) return
+        controllerHandler.systemInputFocus.recoverIfNeeded(
+            foreground = streamInForeground,
+            windowFocused = { hasWindowFocus() || externalStreamView?.hasWindowFocus() == true },
+            overlayVisible = ::hasLocalInputOverlay,
+            sync = { updateControllerWindowFocus() }
+        )
+    }
+
     private fun updateControllerWindowFocus(overlayVisible: Boolean = hasLocalInputOverlay()) {
         if (!::controllerHandler.isInitialized) return
         val focusedExternalView = externalStreamView?.takeIf { it.hasWindowFocus() }
@@ -4244,6 +4258,8 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
                 activeGameMenu = null
                 spatialStreamControls?.refresh()
                 updateKeyboardInterception()
+                // Dismiss may run before the window manager finishes handing focus back.
+                streamView.postOnAnimation { recoverControllerWindowFocus() }
             }
             if (::controllerHandler.isInitialized) {
                 controllerHandler.onExternalGameMenuDismissed()
