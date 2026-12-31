@@ -4945,6 +4945,10 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
             return streamView
         }
 
+    /** True when this stream renders through SpaceOS SpatialView rather than a regular Android window. */
+    internal val isSpatialStream: Boolean
+        get() = spatialVideoOutput != null
+
     fun getHandleMotionEvent(streamView: StreamView, event: MotionEvent): Boolean {
         if (usbForwarding?.consumes(event.device) == true) return true
         return touchInputHandler.handleMotionEvent(streamView, event)

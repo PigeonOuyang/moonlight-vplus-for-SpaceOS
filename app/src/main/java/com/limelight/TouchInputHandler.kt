@@ -235,12 +235,16 @@ internal class OutsideStreamTouchSequenceGuard {
     fun evaluate(
         actionMasked: Int,
         boundsCheckEnabled: Boolean,
-        touchOutsideStream: Boolean
+        touchOutsideStream: Boolean,
+        allowOutsideStreamContinuation: Boolean = false
     ): OutsideStreamTouchDecision {
         if (actionMasked == MotionEvent.ACTION_DOWN) beginSequence()
 
         val wasSuppressing = suppressingSequence
-        if (boundsCheckEnabled && touchOutsideStream) suppressingSequence = true
+        if (boundsCheckEnabled && touchOutsideStream &&
+            (!allowOutsideStreamContinuation || actionMasked == MotionEvent.ACTION_DOWN)) {
+            suppressingSequence = true
+        }
         val decision = OutsideStreamTouchDecision(
             shouldSuppress = suppressingSequence,
             suppressionStarted = !wasSuppressing && suppressingSequence
@@ -772,7 +776,11 @@ class TouchInputHandler(private val game: Game) {
                     outsideStreamTouchSequenceGuard.evaluate(
                         event.actionMasked,
                         boundsCheckEnabled = shouldCheckStreamBounds,
-                        touchOutsideStream = touchOutsideStream
+                        touchOutsideStream = touchOutsideStream,
+                        // SpaceOS spatial pointers are captured by the stream window once pressed.
+                        // Keep forwarding the active touch/mouse drag outside the stream edge until
+                        // release; only presses that start outside are still suppressed.
+                        allowOutsideStreamContinuation = game.isSpatialStream
                     )
                 } else {
                     OutsideStreamTouchDecision(false, false)

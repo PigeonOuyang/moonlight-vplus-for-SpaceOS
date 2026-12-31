@@ -119,6 +119,50 @@ class StreamPositionMappingTest {
         ).shouldSuppress)
     }
 
+    @Test fun spatialTouchStartedInsideContinuesOutsideUntilRelease() {
+        val guard = OutsideStreamTouchSequenceGuard()
+        assertFalse(guard.evaluate(
+            MotionEvent.ACTION_DOWN, boundsCheckEnabled = true,
+            touchOutsideStream = false, allowOutsideStreamContinuation = true
+        ).shouldSuppress)
+        val outsideMove = guard.evaluate(
+            MotionEvent.ACTION_MOVE, boundsCheckEnabled = true,
+            touchOutsideStream = true, allowOutsideStreamContinuation = true
+        )
+        assertFalse(outsideMove.shouldSuppress)
+        assertFalse(outsideMove.suppressionStarted)
+        assertFalse(guard.evaluate(
+            MotionEvent.ACTION_MOVE, boundsCheckEnabled = true,
+            touchOutsideStream = true, allowOutsideStreamContinuation = true
+        ).shouldSuppress)
+        assertFalse(guard.evaluate(
+            MotionEvent.ACTION_UP, boundsCheckEnabled = true,
+            touchOutsideStream = true, allowOutsideStreamContinuation = true
+        ).shouldSuppress)
+
+        // A sequence that starts outside the stream is still suppressed as a whole.
+        val outsideDown = guard.evaluate(
+            MotionEvent.ACTION_DOWN, boundsCheckEnabled = true,
+            touchOutsideStream = true, allowOutsideStreamContinuation = true
+        )
+        assertTrue(outsideDown.shouldSuppress)
+        assertTrue(outsideDown.suppressionStarted)
+        assertTrue(guard.evaluate(
+            MotionEvent.ACTION_MOVE, boundsCheckEnabled = true,
+            touchOutsideStream = false, allowOutsideStreamContinuation = true
+        ).shouldSuppress)
+        assertTrue(guard.evaluate(
+            MotionEvent.ACTION_UP, boundsCheckEnabled = true,
+            touchOutsideStream = false, allowOutsideStreamContinuation = true
+        ).shouldSuppress)
+
+        // The next valid inside press is accepted again.
+        assertFalse(guard.evaluate(
+            MotionEvent.ACTION_DOWN, boundsCheckEnabled = true,
+            touchOutsideStream = false, allowOutsideStreamContinuation = true
+        ).shouldSuppress)
+    }
+
     @Test fun suppressedSequenceEndsEvenWhenItsFinalEventUsesAnExemptInputRoute() {
         val guard = OutsideStreamTouchSequenceGuard()
         assertTrue(guard.evaluate(
