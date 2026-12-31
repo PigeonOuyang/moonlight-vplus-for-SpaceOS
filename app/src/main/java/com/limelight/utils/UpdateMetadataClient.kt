@@ -30,9 +30,14 @@ internal object UpdateMetadataClient {
     // The release publishes two APKs under the same version tag:
     // - original spaceos build: no variant in the file name
     // - window-streaming build: file name contains "-window-streaming"
-    // The original spaceos branch keeps this empty (selects the non-window-streaming APK);
-    // the feature branch uses "window-streaming" in its own commit.
-    private const val RELEASE_ASSET_VARIANT = ""
+    // A feature-only marker class lets both branches share the same code and merge cleanly.
+    private val releaseAssetVariant: String by lazy {
+        if (runCatching { Class.forName("com.limelight.spatial.WindowStreamBuildMarker") }.isSuccess) {
+            "window-streaming"
+        } else {
+            ""
+        }
+    }
 
     private const val CONNECT_TIMEOUT_MS = 2_000L
     private const val READ_TIMEOUT_MS = 5_000L
@@ -71,10 +76,11 @@ internal object UpdateMetadataClient {
         }.orEmpty()
         val nonRootAssets = apkAssets.filterNot { it.optString("name").contains("root", ignoreCase = true) }
         val candidateAssets = nonRootAssets.ifEmpty { apkAssets }
-        val preferredAssets = if (RELEASE_ASSET_VARIANT.isEmpty()) {
+        val variant = releaseAssetVariant
+        val preferredAssets = if (variant.isEmpty()) {
             candidateAssets.filterNot { it.optString("name").contains("window-streaming", ignoreCase = true) }
         } else {
-            candidateAssets.filter { it.optString("name").contains(RELEASE_ASSET_VARIANT, ignoreCase = true) }
+            candidateAssets.filter { it.optString("name").contains(variant, ignoreCase = true) }
         }
         val asset = preferredAssets.firstOrNull() ?: candidateAssets.firstOrNull()
 

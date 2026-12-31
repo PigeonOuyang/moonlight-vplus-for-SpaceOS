@@ -29,6 +29,7 @@
 -keep class com.limelight.spatial.PerformanceWindowActivity { *; }
 -keep class com.limelight.spatial.JitterWindowActivity { *; }
 -keep class com.limelight.spatial.PerformanceLayerPlacement { *; }
+-keep class com.limelight.spatial.WindowStreamBuildMarker { *; }
 -keep class com.limelight.spatial.PerformanceLayerPlacement$* { *; }
 -keep class com.limelight.spatial.PerformanceNativeDrag { *; }
 -keep class com.limelight.PerformanceOverlayManager { *; }
@@ -57,3 +58,6 @@
 -dontwarn com.spatial.app.BaseAppContainer
 -dontwarn com.spatial.app.SpatialContainerCallback
 -dontwarn com.spatial.app.SpatialContainerManager
+# SpaceOS framework callback interface (android.view.SpaceViewHolder$ViewDragCallback)
+# is not in the standard android.jar, so R8 must not strip the SDK implementation.
+-keep class com.pico.spatial.core.container.e1 { *; }

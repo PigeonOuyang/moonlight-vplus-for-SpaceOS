@@ -250,6 +250,11 @@ jobs:
           streaming="Moonlight-SpaceOS-${VERSION}-window-streaming.apk"
           test -f "dist/$original"
           test -f "dist/$streaming"
+          upstream_notes="$RUNNER_TEMP/upstream-release-notes.md"
+          : > "$upstream_notes"
+          if upstream_body=$(gh api "repos/qiin2333/moonlight-vplus/releases/tags/v${UPSTREAM_VERSION}" --jq '.body' 2>/dev/null) && [ -n "$upstream_body" ]; then
+            printf '%s\n' "$upstream_body" > "$upstream_notes"
+          fi
           (
             cd dist
             sha256sum "$original" "$streaming" > SHA256SUMS.txt
@@ -294,6 +299,16 @@ jobs:
             echo '```'
             cat dist/SHA256SUMS.txt
             echo '```'
+            if [ -s "$upstream_notes" ]; then
+              echo
+              echo "---"
+              echo
+              echo "## 上游更新说明（Moonlight V+ ${UPSTREAM_VERSION}）"
+              echo
+              echo "来源：[qiin2333/moonlight-vplus v${UPSTREAM_VERSION}](https://github.com/qiin2333/moonlight-vplus/releases/tag/v${UPSTREAM_VERSION})"
+              echo
+              cat "$upstream_notes"
+            fi
           } > "$notes"
           args=(release create "$TAG" dist/SHA256SUMS.txt dist/*.apk --repo "$REPO" --target "$COMMIT"
             --title "Moonlight V+ SpaceOS ${VERSION}" --notes-file "$notes")
