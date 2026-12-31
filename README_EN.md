@@ -1,3 +1,32 @@
+## Moonlight V+ for SpaceOS
+
+Repository: [PigeonOuyang/moonlight-vplus-for-SpaceOS](https://github.com/PigeonOuyang/moonlight-vplus-for-SpaceOS).
+
+This repository is based on [qiin2333/moonlight-vplus](https://github.com/qiin2333/moonlight-vplus) 12.19.1-rc.4 (upstream `f7e27fb9`) and provides the `spatial` build flavor for PICO SpaceOS with two adaptation branches:
+
+- `spaceos`: SpaceOS baseline adaptation; works directly with upstream Foundation Sunshine and upstream ZakoVDD.
+- `feature/spaceos-window-streaming`: adds Windows single-window streaming on top of `spaceos`. Single-window streaming currently requires installing a ZakoVDD driver with the independent virtual display control interface and using it with the matching Foundation Sunshine host and this client (the current paired driver is `v0.18.5-spaceos`).
+
+### SpaceOS adaptation features
+
+- **Spatial streaming output**: The `spatial` build flavor renders video with `VideoComponent`, keeps the original UI and Activity navigation, and provides basic spatial multi-window adaptation and in-window settings.
+- **Native spatial UI**: Browse and settings pages and stream overlays support shared backgrounds, backdrop layer ordering, window blur, and native Z-axis elevation; stream loading, stream menu, and performance info cards are presented natively in spatial windows.
+- **Performance panel and jitter monitor**: Reuses the existing performance panel and jitter chart with an in-view Z-axis overlay, standalone spatial windows, four-side docking, and native drag-and-drop, while preserving existing styles, settings, gestures, and sampling logic and restoring independent visibility settings and window positions.
+- **PICO audio haptics**: Maps left/right audio channels to the left/right PICO controllers with linear and adaptive haptic output. Supports PICO controllers only, external gamepad only, both, and automatic routing; automatic prefers an external gamepad with audio haptics support and otherwise uses PICO controllers, while retaining external gamepad audio vibration.
+- **Headset interaction and enhanced control bar**: A left-side control bar in the stream provides performance panel controls, the V+ Game Menu entry, and exit streaming; resolution presets use an 18-option collapsible list with `2560x1440@90Hz` default; touch interaction is the default with the floating ball disabled.
+
+### Single-window streaming additions
+
+`feature/spaceos-window-streaming` adds the following on top of these features:
+
+- Drag a Windows window outward from any edge of the main stream picture to create a standalone SpaceOS window. Dragging shows the window's last-frame shadow with Windows corner radius and window size; up to 8 window slots are supported.
+- Window titles and icons are synchronized to the SpaceOS dock and task center; minimize/restore and close-back-to-desktop are supported, and ending or pausing the main stream silently closes all single-window sessions.
+- Each window has independent performance panel and jitter monitor preferences; windows are hosted on the SpaceOS Stage independent virtual display, with black bars and pointer offsets fixed after primary-display resolution changes.
+
+See [SPATIAL.md](SPATIAL.md) for scope and validation notes, and the matching release notes for version pairing. The upstream Moonlight V+ documentation and contributor credits are retained below.
+
+---
+
 <div align="center">
   <img src="./app/src/main/res/drawable/vplus.webp" width="100" alt="Moonlight V+ Logo">
 

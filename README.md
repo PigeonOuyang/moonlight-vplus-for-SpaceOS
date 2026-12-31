@@ -1,19 +1,30 @@
-## Moonlight V+ for SpaceOS（首版）
+## Moonlight V+ for SpaceOS
 
 仓库：[PigeonOuyang/moonlight-vplus-for-SpaceOS](https://github.com/PigeonOuyang/moonlight-vplus-for-SpaceOS)。
 
-本分支基于 [qiin2333/moonlight-vplus](https://github.com/qiin2333/moonlight-vplus)
-12.18.1（`43d726bc`），为 PICO SpaceOS 增加 `spatial` 构建变体。
+本仓库基于 [qiin2333/moonlight-vplus](https://github.com/qiin2333/moonlight-vplus)
+12.19.1-rc.4（上游 `f7e27fb9`），为 PICO SpaceOS 提供 `spatial` 构建变体，并维护两个适配分支：
 
-- 保留原界面和 Activity 导航，完成基础空间多窗口适配。
-- 使用 `VideoComponent` 承载串流视频，只在串流页面创建视频平面。
-- 串流窗口和视频视口随实际分辨率调整，切换后恢复 100% 缩放；保留系统圆角。
-- 提供空间内串流菜单入口，补齐手柄触控与眼手 hover 光标同步。
-- 新增 [SpaceOS CI](.github/workflows/spaceos-ci.yml)，构建调试 APK、设备测试包并运行相关单测。
+- `spaceos`：SpaceOS 原版适配，可直接配合上游 Foundation Sunshine 与上游 ZakoVDD 使用。
+- `feature/spaceos-window-streaming`：在 `spaceos` 基础上增加 Windows 单窗口串流。目前想使用单窗口串流，只能安装带独立虚拟显示器控制接口的 ZakoVDD 驱动，并配合配套的 Foundation Sunshine 主机端与本客户端使用（当前配套驱动为 `v0.18.5-spaceos`）。
 
-这是基础适配首版；统一单窗口导航尚属后续设计，实体设备上的眼追精度与连续 hover
-仍需验证。构建、安装、验证范围及已知限制见 [SPATIAL.md](SPATIAL.md)。
-以下保留 Moonlight V+ 上游项目说明及贡献者信息。
+### SpaceOS 适配特性
+
+- **空间串流输出**：`spatial` 构建变体使用 `VideoComponent` 承载串流画面，保留原界面和 Activity 导航，支持基础空间多窗口适配和同窗设置。
+- **原生空间界面**：浏览页、设置页和串流浮层支持共享背景、背景遮罩层级、窗口模糊及原生 Z 轴浮起；串流加载、串流菜单和性能说明卡片以原生空间方式呈现。
+- **性能面板与抖动监控**：复用原性能面板与抖动图表，支持画面内 Z 轴浮层、独立空间窗口、四侧吸附与原生拖放，保留原样式、设置、手势和采样逻辑，并恢复独立显示项配置与位置。
+- **PICO 音频触觉**：将左右声道分别映射到左右 PICO 手柄，使用线性包络与自适应输出；支持「仅 PICO 手柄 / 仅外接手柄 / PICO 和外接手柄 / 自动」路由，自动模式优先支持音频振动的外接手柄，否则使用 PICO 手柄，同时保留外接手柄音频振动。
+- **头显交互与增强控制栏**：串流画面左侧提供增强控制栏（性能面板开关、V+ Game Menu 入口和退出串流）；分辨率改为 18 档折叠选择列表，默认 `2560x1440@90Hz`；默认触控操作并关闭悬浮球。
+
+### 单窗口串流版新增
+
+`feature/spaceos-window-streaming` 在上述特性基础上增加：
+
+- 从主串流画面边缘向四周向外拖出 Windows 窗口，在 SpaceOS 中创建独立窗口；拖拽显示窗口最后一帧截图阴影，保持 Windows 圆角与窗口尺寸，最多 8 个窗口槽位。
+- 窗口标题与图标同步到 SpaceOS dock 和任务中心，支持最小化/恢复、关闭回桌面，结束或暂停主串流时静默关闭全部单窗口串流。
+- 每个窗口拥有独立性能面板与抖动监控偏好；配合 SpaceOS Stage 独立虚拟屏承载窗口，主屏分辨率变化后修复黑边与指针偏移。
+
+功能与验证范围见 [SPATIAL.md](SPATIAL.md)，版本配套关系见对应 Release 说明。以下保留 Moonlight V+ 上游项目说明及贡献者信息。
 
 ---
 
