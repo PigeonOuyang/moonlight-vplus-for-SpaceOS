@@ -4043,7 +4043,7 @@ open class StreamSettings : SettingsActivityBase() {
                         true
                     }
 
-            /* [PLACEHOLDER] 官方合作联系入口已禁用
+            /* [PLACEHOLDER] 正式发布前先隐藏官方合作联系入口
             findPreference<Preference>("partnership")?.setOnPreferenceClickListener {
                 PartnershipDialog.show(requireActivity())
                 true

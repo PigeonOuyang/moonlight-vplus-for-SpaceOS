@@ -27,7 +27,7 @@ internal fun bindAddComputerPage(window: Window, page: View) {
         insets
     }
     page.findViewById<View>(R.id.partnershipButton).apply {
-        /* [PLACEHOLDER] 官方合作联系入口已禁用
+        /* [PLACEHOLDER] 正式发布前先隐藏官方合作联系入口
         setOnClickListener { PartnershipDialog.show(it.context) }
         setOnKeyListener { view, key, event ->
             if (key != KeyEvent.KEYCODE_BUTTON_A) return@setOnKeyListener false
