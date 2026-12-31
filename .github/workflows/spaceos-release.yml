@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       prerelease:
-        description: '标记为预发布（Pre-release）'
+        description: '标记为预发布（Pre-release）；上游对应 Release 为预发布时会自动跟随'
         required: false
         default: false
         type: boolean
@@ -252,8 +252,20 @@ jobs:
           test -f "dist/$streaming"
           upstream_notes="$RUNNER_TEMP/upstream-release-notes.md"
           : > "$upstream_notes"
-          if upstream_body=$(gh api "repos/qiin2333/moonlight-vplus/releases/tags/v${UPSTREAM_VERSION}" --jq '.body' 2>/dev/null) && [ -n "$upstream_body" ]; then
+          upstream_body=""
+          upstream_prerelease=false
+          if upstream_release=$(gh api "repos/qiin2333/moonlight-vplus/releases/tags/v${UPSTREAM_VERSION}" 2>/dev/null); then
+            upstream_body=$(printf '%s' "$upstream_release" | jq -r '.body // empty')
+            upstream_prerelease=$(printf '%s' "$upstream_release" | jq -r '.prerelease // false')
+          elif [[ "$UPSTREAM_VERSION" =~ -(rc|beta|alpha)([.-]|$) ]]; then
+            upstream_prerelease=true
+          fi
+          if [ -n "$upstream_body" ]; then
             printf '%s\n' "$upstream_body" > "$upstream_notes"
+          fi
+          is_prerelease=false
+          if [ "$PRERELEASE" = "true" ] || [ "$upstream_prerelease" = "true" ]; then
+            is_prerelease=true
           fi
           (
             cd dist
@@ -263,21 +275,30 @@ jobs:
           {
             echo "## Moonlight V+ SpaceOS ${VERSION}"
             echo
-            echo "基于上游 Moonlight V+ ${UPSTREAM_VERSION} 的 SpaceOS 适配首版发行。"
+            echo "基于上游 Moonlight V+ ${UPSTREAM_VERSION} 的 SpaceOS 适配发行。"
+            echo "- 发布通道：$([ "$is_prerelease" = "true" ] && echo "预发布（Pre-release，跟随上游 Release）" || echo "正式版")"
             echo
             echo "### 下载版本选择"
             echo "| 版本 | 文件 | 说明与配套 |"
             echo "| --- | --- | --- |"
             echo "| 原版（\`spaceos\` 分支） | \`${original}\` | PICO SpaceOS 原生适配版，不包含 Windows 单窗口串流；可直接配合上游 Zako HDR 虚拟屏驱动和上游 Foundation Sunshine PC 端使用。 |"
-            echo "| 单窗口串流版（\`feature/spaceos-window-streaming\` 分支） | \`${streaming}\` | 在原版适配基础上新增 Windows 单窗口串流与 SpaceOS Stage 虚拟屏协同；需要配合本 fork 发布的 Foundation Sunshine PC 端和 ZakoVDD 驱动（\`v0.18.5-spaceos\`）使用。 |"
+            echo "| 单窗口串流版（\`feature/spaceos-window-streaming\` 分支） | \`${streaming}\` | 在原版适配基础上新增 Windows 单窗口串流与 SpaceOS Stage 虚拟屏协同；目前想使用单窗口串流，只能安装带独立虚拟显示器控制接口的 ZakoVDD 驱动（当前为 \`v0.18.5-spaceos\`），并配合本 fork 发布的 Foundation Sunshine PC 端与本客户端使用。 |"
+            echo
+            echo "### 配套版本下载"
+            echo
+            echo "| 组件 | 下载入口 |"
+            echo "| --- | --- |"
+            echo "| 客户端（Moonlight V+ SpaceOS） | [PigeonOuyang/moonlight-vplus-for-SpaceOS Releases](https://github.com/PigeonOuyang/moonlight-vplus-for-SpaceOS/releases) |"
+            echo "| 主机端（Foundation Sunshine SpaceOS） | [PigeonOuyang/foundation-sunshine Releases](https://github.com/PigeonOuyang/foundation-sunshine/releases) |"
+            echo "| 驱动（ZakoVDD） | [PigeonOuyang/zako-vdd Releases](https://github.com/PigeonOuyang/zako-vdd/releases) |"
             echo
             echo "### 原版（\`spaceos\` 分支）特性"
             echo "- 专为 PICO SpaceOS 构建的 \`spatial\` 变体，基于 \`VideoComponent\` 输出串流画面，支持基础多窗口适配与空间窗口容器切换。"
             echo "- 浏览页、设置页采用原生空间窗口 / 浮层呈现，支持同窗设置、共享背景、背景遮罩层级与窗口模糊。"
-            echo "- 串流左侧增强控制栏：在串流画面内快捷访问常用控制项与状态。"
-            echo "- 性能面板与抖动图表适配为可拖放的空间浮窗，支持吸附、位置恢复与独立显示项配置。"
-            echo "- 分辨率预置与折叠选择列表重构；默认操作方式为触控并关闭悬浮球，更贴合头显触控交互。"
-            echo "- 接入 PICO 音频触觉与线性包络，支持双变体音频触觉验证。"
+            echo "- 串流左侧增强控制栏：提供性能面板开关、V+ Game Menu 入口与退出串流。"
+            echo "- 性能面板与抖动图表适配为画面内 Z 轴浮层或独立空间窗口，支持四侧吸附、原生拖放、位置恢复与独立显示项配置，保留原样式、设置、手势与采样逻辑。"
+            echo "- 分辨率预置重构为 18 档折叠选择列表，默认 2560x1440、90 FPS；默认操作方式为触控并关闭悬浮球，更贴合头显触控交互。"
+            echo "- 接入 PICO 音频触觉：左右声道分别映射到左右 PICO 手柄，支持线性包络与自适应输出；支持仅 PICO 手柄 / 仅外接手柄 / 同时输出 / 自动路由，自动模式优先支持音频振动的外接手柄，同时保留外接手柄音频振动。"
             echo "- 修复串流加载、串流菜单与性能说明卡片的原生 Z 轴浮起层级。"
             echo "- 同步上游多指键盘、按键锚点、手柄与 EasyTier 等修复，并重定位内置更新检测到本 fork。"
             echo "- 不包含单窗口串流 / Stage 虚拟屏功能；无需更换 PC 端或虚拟屏驱动，可直接搭配上游 Foundation Sunshine 与上游 Zako HDR 驱动。"
@@ -288,7 +309,7 @@ jobs:
             echo "- 最多 8 个独立窗口进程容器；窗口标题、图标同步到 SpaceOS dock 与任务中心。"
             echo "- 关闭窗口返回桌面、最小化/恢复与 Windows 联动；暂停或结束主串流时静默关闭所有单窗口串流。"
             echo "- 每个窗口拥有独立性能面板与抖动监控偏好。"
-            echo "- 使用 ZakoVDD Stage 独立虚拟屏按需承载窗口，结束后自动释放，不改变其他显示器分辨率与缩放。"
+            echo "- 使用带独立虚拟显示器控制接口的 ZakoVDD 驱动按需创建和释放 SpaceOS Stage 独立虚拟屏承载窗口，不改变其他显示器分辨率与缩放；该驱动的改动是通用能力，后续会提 PR 到上游。"
             echo
             echo "### 内置更新"
             echo "- 检查更新已重定位到本 fork 的 GitHub Releases：\`PigeonOuyang/moonlight-vplus-for-SpaceOS\`。"
@@ -312,7 +333,7 @@ jobs:
           } > "$notes"
           args=(release create "$TAG" dist/SHA256SUMS.txt dist/*.apk --repo "$REPO" --target "$COMMIT"
             --title "Moonlight V+ SpaceOS ${VERSION}" --notes-file "$notes")
-          if [ "$PRERELEASE" = "true" ]; then
+          if [ "$is_prerelease" = "true" ]; then
             args+=(--prerelease)
           else
             args+=(--latest)
