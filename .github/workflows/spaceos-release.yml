@@ -269,7 +269,7 @@ jobs:
             echo "| 版本 | 文件 | 说明与配套 |"
             echo "| --- | --- | --- |"
             echo "| 原版（\`spaceos\` 分支） | \`${original}\` | PICO SpaceOS 原生适配版，不包含 Windows 单窗口串流；可直接配合上游 Zako HDR 虚拟屏驱动和上游 Foundation Sunshine PC 端使用。 |"
-            echo "| 单窗口串流版（\`feature/spaceos-window-streaming\` 分支） | \`${streaming}\` | 在原版适配基础上新增 Windows 单窗口串流与 SpaceOS Stage 虚拟屏协同；需要配合本 fork 发布的 Foundation Sunshine PC 端和 ZakoVDD 驱动（\`v0.18.4\`）使用。 |"
+            echo "| 单窗口串流版（\`feature/spaceos-window-streaming\` 分支） | \`${streaming}\` | 在原版适配基础上新增 Windows 单窗口串流与 SpaceOS Stage 虚拟屏协同；需要配合本 fork 发布的 Foundation Sunshine PC 端和 ZakoVDD 驱动（\`v0.18.5-spaceos\`）使用。 |"
             echo
             echo "### 原版（\`spaceos\` 分支）特性"
             echo "- 专为 PICO SpaceOS 构建的 \`spatial\` 变体，基于 \`VideoComponent\` 输出串流画面，支持基础多窗口适配与空间窗口容器切换。"
