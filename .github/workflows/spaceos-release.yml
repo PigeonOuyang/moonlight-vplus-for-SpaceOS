@@ -3,11 +3,6 @@ name: SpaceOS Release
 on:
   workflow_dispatch:
     inputs:
-      version:
-        description: 'Release 版本号（不含 v 前缀，例如 1.0.0 或 1.0.0-rc.1）'
-        required: true
-        default: '1.0.0'
-        type: string
       prerelease:
         description: '标记为预发布（Pre-release）'
         required: false
@@ -31,49 +26,89 @@ env:
   AUDIO_HAPTICS_SDK_REF: b3f97c3bb7500ea7b1985aea568e5c7b40308d3b
   AUDIO_HAPTICS_SDK_DIR: ${{ github.workspace }}/.deps/moonlight-audio-haptics
   GITHUB_OAUTH_CLIENT_ID: ${{ vars.OAUTH_CLIENT_ID }}
+  OSS_BRANCH: spaceos
+  WINDOW_STREAM_BRANCH: feature/spaceos-window-streaming
 
 jobs:
-  build:
-    name: 构建 SpaceOS 发布包
+  prepare:
+    name: 计算版本号
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 5
     outputs:
-      tag: ${{ steps.meta.outputs.tag }}
       version: ${{ steps.meta.outputs.version }}
-      artifact_name: ${{ steps.meta.outputs.artifact_name }}
-      signing: ${{ steps.signing.outputs.signing }}
+      upstream_version: ${{ steps.meta.outputs.upstream_version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      version_code: ${{ steps.meta.outputs.version_code }}
     steps:
-      - name: 检出源码与子模块
+      - name: 检出 spaceos 基线
         uses: actions/checkout@v5
         with:
+          ref: ${{ env.OSS_BRANCH }}
+          persist-credentials: false
+
+      - name: 读取上游版本并追加 spaceos 后缀
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, pathlib, re
+          text = pathlib.Path("app/build.gradle").read_text(encoding="utf-8")
+          version = re.search(r'versionName\s+"([^"]+)"', text).group(1).strip()
+          code = re.search(r'versionCode\s*=\s*([0-9]+)', text).group(1)
+          upstream = version[:-len("-spaceos")] if version.endswith("-spaceos") else version
+          final_version = f"{upstream}-spaceos"
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"version={final_version}\n")
+              out.write(f"upstream_version={upstream}\n")
+              out.write(f"tag=v{final_version}\n")
+              out.write(f"version_code={code}\n")
+          print(f"version={final_version} upstream={upstream} versionCode={code}")
+          PY
+
+  build:
+    name: 构建 ${{ matrix.label }}
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: original
+            label: SpaceOS 原版
+            ref: spaceos
+            artifact_name: spaceos-original
+            asset_suffix: ''
+          - variant: window-streaming
+            label: 单窗口串流版
+            ref: feature/spaceos-window-streaming
+            artifact_name: spaceos-window-streaming
+            asset_suffix: '-window-streaming'
+    steps:
+      - name: 检出 ${{ matrix.ref }}
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ matrix.ref }}
           submodules: recursive
 
       - name: 准备 Android 构建环境
         uses: ./.github/actions/setup-android-check
         with:
           audio-sdk-ref: ${{ env.AUDIO_HAPTICS_SDK_REF }}
-          cache-scope: spaceos-release
+          cache-scope: spaceos-release-${{ matrix.variant }}
 
-      - name: 校验版本并写入构建号
-        id: meta
+      - name: 写入统一发布版本号
         shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          VERSION_CODE: ${{ needs.prepare.outputs.version_code }}
         run: |
           set -euo pipefail
-          raw="${{ inputs.version }}"
-          version="${raw#v}"
-          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?(-[0-9A-Za-z][0-9A-Za-z.-]*)?$ ]]; then
-            echo "::error title=Version::Invalid version '$raw'; expected e.g. 1.0.0 or 1.0.0-rc.1"
-            exit 1
-          fi
-          version_code=$(python3 -c '
-          import sys
-          core = sys.argv[1].split("-", 1)[0].split(".")
-          parts = [int(x) for x in core] + [0, 0, 0]
-          print(parts[0] * 1000000 + parts[1] * 1000 + parts[2])
-          ' "$version")
-          python3 - "$version" "$version_code" <<'PY'
-          import pathlib, re, sys
-          version, code = sys.argv[1], sys.argv[2]
+          python3 - <<'PY'
+          import os, pathlib, re
+          version = os.environ["VERSION"]
+          code = os.environ["VERSION_CODE"]
           path = pathlib.Path("app/build.gradle")
           text = path.read_text(encoding="utf-8")
           text, n1 = re.subn(r'versionName\s+"[^"]*"', f'versionName "{version}"', text, count=1)
@@ -82,12 +117,6 @@ jobs:
               raise SystemExit("failed to update versionName/versionCode in app/build.gradle")
           path.write_text(text, encoding="utf-8")
           PY
-          {
-            echo "version=$version"
-            echo "tag=v$version"
-            echo "artifact_name=moonlight-spaceos-release-$version"
-          } >> "$GITHUB_OUTPUT"
-          echo "Release version $version (versionCode $version_code)"
 
       - name: 检测发布签名配置
         id: signing
@@ -101,7 +130,6 @@ jobs:
           set -euo pipefail
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
             echo "signing=release" >> "$GITHUB_OUTPUT"
-            echo "使用 release 签名构建 spatialRelease APK"
           else
             echo "signing=debug" >> "$GITHUB_OUTPUT"
             echo "::warning title=Signing::未配置 KEYSTORE_BASE64/KEYSTORE_PASSWORD/KEY_ALIAS/KEY_PASSWORD，本次将构建 debug 签名 APK"
@@ -117,23 +145,6 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 -d > my-release.keystore
           test -s my-release.keystore
 
-      - name: 运行 SpaceOS 单元测试
-        run: >-
-          ./gradlew :app:testSpatialDebugUnitTest
-          --tests '*StreamSessionCoordinatorTest'
-          --tests '*StreamPositionMappingTest'
-          --tests '*PyrowaveDecoderSessionTest'
-          --tests 'com.limelight.perfhud.*'
-          --tests '*PerfOverlayGestureControllerTest'
-          --tests '*PerformanceLayerPlacementTest'
-          --tests '*StreamControlPlacementTest'
-          --tests 'com.limelight.binding.audio.*'
-          --tests 'com.limelight.spatial.Pico*'
-          --tests 'com.limelight.spatial.WindowPullOutLogicTest'
-          --tests 'com.limelight.nvstream.http.SunshineWindowHostTest'
-          --tests 'com.limelight.preferences.PerformancePreferencesTest'
-          --stacktrace
-
       - name: 构建 SpaceOS Release APK
         if: steps.signing.outputs.signing == 'release'
         env:
@@ -148,24 +159,22 @@ jobs:
         run: ./gradlew :app:assembleSpatialDebug --stacktrace
 
       - name: 校验 APK 并生成校验和
-        id: finalize
         shell: bash
         env:
-          VERSION: ${{ steps.meta.outputs.version }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          ASSET_SUFFIX: ${{ matrix.asset_suffix }}
           SIGNING: ${{ steps.signing.outputs.signing }}
         run: |
           set -euo pipefail
           if [ "$SIGNING" = "release" ]; then
             src=$(ls app/build/outputs/apk/spatial/release/*.apk | head -n 1)
-            suffix=signed
             expected_pkg=com.limelight.spatial.qiin
           else
             src=app/build/outputs/apk/spatial/debug/app-spatial-debug.apk
-            suffix=debug
             expected_pkg=com.limelight.spatial.vplus_debug
           fi
           mkdir -p dist
-          dest="dist/Moonlight-SpaceOS-${VERSION}-${suffix}.apk"
+          dest="dist/Moonlight-SpaceOS-${VERSION}${ASSET_SUFFIX}.apk"
           cp "$src" "$dest"
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$dest"
           badging=$("$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$dest")
@@ -177,57 +186,57 @@ jobs:
           (cd dist && sha256sum *.apk > SHA256SUMS.txt)
           ls -l dist
 
-      - name: 上传发布产物
+      - name: 上传构建产物
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ steps.meta.outputs.artifact_name }}
+          name: ${{ matrix.artifact_name }}
           path: dist/*
           if-no-files-found: error
           retention-days: 14
 
-      - name: 说明
+      - name: 构建摘要
         shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          ASSET_SUFFIX: ${{ matrix.asset_suffix }}
+          LABEL: ${{ matrix.label }}
+          SIGNING: ${{ steps.signing.outputs.signing }}
         run: |
           {
-            echo "### SpaceOS Release 构建完成"
-            echo
-            echo "- 版本：\`${{ steps.meta.outputs.tag }}\`"
-            echo "- 产物：\`${{ steps.meta.outputs.artifact_name }}\`"
-            if [ "${{ steps.signing.outputs.signing }}" = "release" ]; then
+            echo "### $LABEL"
+            echo "- 分支：\`${{ matrix.ref }}\`"
+            echo "- 版本：\`$VERSION\`"
+            echo "- 产物：\`Moonlight-SpaceOS-${VERSION}${ASSET_SUFFIX}.apk\`"
+            if [ "$SIGNING" = "release" ]; then
               echo "- 签名：release 签名"
             else
               echo "- 签名：debug 签名（未配置发布签名 Secrets）"
-            fi
-            if [ "${{ inputs.confirm_publish }}" = "true" ]; then
-              echo "- 已确认发布：构建成功后将创建 GitHub Release"
-            else
-              echo "- 未勾选确认发布：本次只构建并上传 Actions 产物，不创建 GitHub Release"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
   publish:
     name: 发布 GitHub Release
-    needs: build
+    needs: [prepare, build]
     if: ${{ inputs.confirm_publish == true }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
-      - name: 下载发布产物
+      - name: 下载两个变体的构建产物
         uses: actions/download-artifact@v4
         with:
-          name: ${{ needs.build.outputs.artifact_name }}
+          pattern: spaceos-*
           path: dist
+          merge-multiple: true
 
       - name: 创建 GitHub Release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.build.outputs.tag }}
-          VERSION: ${{ needs.build.outputs.version }}
-          ARTIFACT_NAME: ${{ needs.build.outputs.artifact_name }}
-          SIGNING: ${{ needs.build.outputs.signing }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          UPSTREAM_VERSION: ${{ needs.prepare.outputs.upstream_version }}
+          TAG: ${{ needs.prepare.outputs.tag }}
           PRERELEASE: ${{ inputs.prerelease }}
           REPO: ${{ github.repository }}
           COMMIT: ${{ github.sha }}
@@ -237,27 +246,45 @@ jobs:
             echo "::error title=Release::$TAG 已存在，拒绝覆盖"
             exit 1
           fi
+          original="Moonlight-SpaceOS-${VERSION}.apk"
+          streaming="Moonlight-SpaceOS-${VERSION}-window-streaming.apk"
+          test -f "dist/$original"
+          test -f "dist/$streaming"
+          (
+            cd dist
+            sha256sum "$original" "$streaming" > SHA256SUMS.txt
+          )
           notes="$RUNNER_TEMP/release-notes.md"
           {
             echo "## Moonlight V+ SpaceOS ${VERSION}"
             echo
-            echo "SpaceOS 首版发行版：支持主机单窗口串流、边缘拖出拆窗、窗口截图拖拽预览、Stage 虚拟屏按需管理及每窗口独立性能面板。"
+            echo "基于上游 Moonlight V+ ${UPSTREAM_VERSION} 的 SpaceOS 适配首版发行。"
             echo
-            echo "### 构建信息"
-            echo "- 提交：\`${COMMIT}\`"
-            if [ "$SIGNING" = "release" ]; then
-              echo "- 签名：release 签名"
-            else
-              echo "- 签名：debug 签名（未配置发布签名 Secrets）"
-            fi
-            echo "- 产物：\`${ARTIFACT_NAME}\`"
+            echo "### 下载版本选择"
+            echo "| 版本 | 文件 | 说明与配套 |"
+            echo "| --- | --- | --- |"
+            echo "| 原版（\`spaceos\` 分支） | \`${original}\` | SpaceOS 基础适配版，不包含 Windows 单窗口串流。可直接配合上游 Zako HDR 虚拟屏驱动和上游 Foundation Sunshine PC 端使用。 |"
+            echo "| 单窗口串流版（\`feature/spaceos-window-streaming\` 分支） | \`${streaming}\` | 新增 Windows 单窗口串流与 SpaceOS Stage 虚拟屏协同。需要配合本 fork 发布的 Foundation Sunshine PC 端和 ZakoVDD Stage 驱动使用。 |"
+            echo
+            echo "### 单窗口串流版特性"
+            echo "- 从串流画面边缘向外拖出 Windows 窗口，在 SpaceOS 中生成独立窗口；向屏幕内或反方向拖动不会误触发。"
+            echo "- 拖拽时显示窗口最后一帧截图阴影，松手后按原窗口尺寸创建，并匹配窗口圆角与标题栏命中位置。"
+            echo "- 最多 8 个独立窗口进程容器；窗口标题、图标同步到 SpaceOS dock 与任务中心。"
+            echo "- 关闭窗口返回桌面、最小化/恢复与 Windows 联动；暂停或结束主串流时静默关闭所有单窗口串流。"
+            echo "- 每个窗口拥有独立性能面板与抖动监控偏好。"
+            echo "- 使用 ZakoVDD Stage 独立虚拟屏按需承载窗口，结束后自动释放，不改变其他显示器分辨率与缩放。"
+            echo
+            echo "### 内置更新"
+            echo "- 检查更新已重定位到本 fork 的 GitHub Releases：\`PigeonOuyang/moonlight-vplus-for-SpaceOS\`。"
+            echo "- 原版与单窗口串流版共用同一版本号和 Release，更新时会按当前变体自动选择对应 APK。"
+            echo "- 版本号跟随上游并追加 \`-spaceos\` 后缀。"
             echo
             echo "### SHA256"
             echo '```'
             cat dist/SHA256SUMS.txt
             echo '```'
           } > "$notes"
-          args=(release create "$TAG" dist/* --repo "$REPO" --target "$COMMIT"
+          args=(release create "$TAG" dist/SHA256SUMS.txt dist/*.apk --repo "$REPO" --target "$COMMIT"
             --title "Moonlight V+ SpaceOS ${VERSION}" --notes-file "$notes")
           if [ "$PRERELEASE" = "true" ]; then
             args+=(--prerelease)

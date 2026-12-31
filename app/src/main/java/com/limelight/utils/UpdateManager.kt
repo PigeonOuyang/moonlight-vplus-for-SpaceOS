@@ -54,7 +54,7 @@ object UpdateManager {
     // 仅用于设置页远程背景图，不参与版本检查或 APK 下载。
     private const val PROXY_DISCOVERY_URL = "https://ghproxy.link/js/src_views_home_HomeView_vue.js"
 
-    // 远程背景图的备用代理前缀。版本更新按语言选择 CNB 或 GitHub，不走这里。
+    // 远程背景图的备用代理前缀。版本更新固定从 SpaceOS fork 的 GitHub Releases 获取，不走这里。
     @Volatile
     private var PROXY_PREFIXES: Array<String> = emptyArray()
 
@@ -439,11 +439,8 @@ object UpdateManager {
     // ------------------------------------------------------------------
 
     private fun fetchUpdateInfo(context: Context): UpdateInfo? {
-        val metadata = if (isChineseLocale(context)) {
-            UpdateMetadataClient.fetchForChinese()
-        } else {
-            UpdateMetadataClient.fetchForGithub()
-        } ?: return null
+        // SpaceOS 适配版本统一从本 fork 的 GitHub Releases 检查更新。
+        val metadata = UpdateMetadataClient.fetchForGithub() ?: return null
 
         return UpdateInfo(
             version = metadata.version,
@@ -1008,7 +1005,7 @@ object UpdateManager {
         val qualifierTokens = qualifierPart
                 .lowercase()
                 .split('.', '-', '_', ' ')
-                .filter { it.isNotBlank() }
+                .filter { it.isNotBlank() && it != "spaceos" }
         val qualifierName = qualifierTokens.firstOrNull { token -> token.any { it.isLetter() } } ?: ""
         val qualifierRank = when (qualifierName) {
             "hotfix", "fix", "patch" -> 1
