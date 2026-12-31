@@ -4,6 +4,7 @@ import android.util.Log
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.ResponseBody
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -23,8 +24,9 @@ internal data class UpdateMetadata(
 internal object UpdateMetadataClient {
     private const val TAG = "UpdateMetadataClient"
     private const val FORK_REPO = "PigeonOuyang/moonlight-vplus-for-SpaceOS"
-    private const val GITHUB_API_URL = "https://api.github.com/repos/$FORK_REPO/releases/latest"
-    internal const val GITHUB_RELEASE_PAGE_URL = "https://github.com/$FORK_REPO/releases/latest"
+    // The fork mirrors upstream's pre-release status, so the newest release may be a pre-release.
+    private const val GITHUB_API_URL = "https://api.github.com/repos/$FORK_REPO/releases?per_page=10"
+    internal const val GITHUB_RELEASE_PAGE_URL = "https://github.com/$FORK_REPO/releases"
     private const val GITHUB_RELEASE_TAG_BASE_URL = "https://github.com/$FORK_REPO/releases/tag"
 
     // The release publishes two APKs under the same version tag:
@@ -42,7 +44,7 @@ internal object UpdateMetadataClient {
     private const val CONNECT_TIMEOUT_MS = 2_000L
     private const val READ_TIMEOUT_MS = 5_000L
     private const val CALL_TIMEOUT_MS = 7_000L
-    private const val MAX_METADATA_BYTES = 1 * 1024 * 1024L
+    private const val MAX_METADATA_BYTES = 4 * 1024 * 1024L
 
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
@@ -57,7 +59,11 @@ internal object UpdateMetadataClient {
 
     private fun fetchGithubRelease(): UpdateMetadata? {
         val json = executeText("github", GITHUB_API_URL) ?: return null
-        val response = runCatching { JSONObject(json) }.getOrNull() ?: return null
+        val releases = runCatching { JSONArray(json) }.getOrNull() ?: return null
+        val response = (0 until releases.length())
+            .mapNotNull { releases.optJSONObject(it) }
+            .firstOrNull { !it.optBoolean("draft", false) }
+            ?: return null
         val version = response.optString("tag_name")
             .replaceFirst("^[Vv]".toRegex(), "")
             .takeIf { it.isNotBlank() }
