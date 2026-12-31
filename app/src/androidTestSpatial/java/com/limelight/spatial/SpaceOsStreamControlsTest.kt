@@ -1,6 +1,7 @@
 package com.limelight.spatial
 
 import android.content.Context
+import android.content.Intent
 import android.os.SystemClock
 import android.view.View
 import android.view.WindowManager
@@ -17,6 +18,9 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleCallback
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import com.limelight.Game
 import com.limelight.JitterMonitorManager
 import com.limelight.KeyboardTestScenario
@@ -28,6 +32,7 @@ import com.limelight.gamemenu.GameMenu
 import com.limelight.gamemenu.GameMenuComposeUiState
 import com.limelight.gamemenu.GameMenuPageLayout
 import com.pico.spatial.core.platform.SpatialBuild
+import java.net.InetAddress
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -78,6 +83,100 @@ class SpaceOsStreamControlsTest {
                     is Float -> e.putFloat(key, value)
                     is Set<*> -> e.putStringSet(key, value.filterIsInstance<String>().toSet())
                 } }
+                e.commit()
+            }
+        }
+    }
+
+    @Test fun windowStreamSkipsLeftControlsAndIsolatesSlotScopedOverlayPrefs() {
+        assumeTrue(SpatialBuild.isSpatialPlatform())
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val fileNames = listOf(
+            null,
+            "performance_overlay",
+            "spatial_performance_overlay",
+            "spatial_jitter_monitor",
+            "jitter_monitor_overlay",
+            "window1_performance_preferences",
+            "window1_performance_overlay",
+            "window1_spatial_performance_overlay",
+            "window1_spatial_jitter_monitor",
+            "window1_jitter_monitor_overlay",
+        )
+        val prefs = fileNames.map { name ->
+            if (name == null) PreferenceManager.getDefaultSharedPreferences(context)
+            else context.getSharedPreferences(name, Context.MODE_PRIVATE)
+        }
+        val saved = prefs.map { it.all.toMap() }
+        try {
+            prefs.forEach { it.edit().clear().commit() }
+            val global = prefs[0]
+            global.edit()
+                .putBoolean("checkbox_enable_perf_overlay", false)
+                .putBoolean("checkbox_enable_jitter_monitor", false)
+                .putBoolean("perf_overlay_locked", false)
+                .commit()
+            val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+            val callback = ActivityLifecycleCallback { activity, stage ->
+                if (activity is Game && stage == Stage.CREATED) {
+                    activity.streamView.holder.removeCallback(activity)
+                    activity.activeStreamView?.holder?.removeCallback(activity)
+                    activity.progressOverlay?.dismiss()
+                    activity.progressOverlay = null
+                }
+            }
+            monitor.addLifecycleCallback(callback)
+            val scenario: ActivityScenario<Game> = try {
+                ActivityScenario.launch<Game>(Intent(context, Game::class.java)
+                    .putExtra(Game.EXTRA_APP_ID, 1)
+                    .putExtra(Game.EXTRA_APP_NAME, "window")
+                    .putExtra(Game.EXTRA_HOST, InetAddress.getLoopbackAddress().hostAddress)
+                    .putExtra(Game.EXTRA_PORT, 1)
+                    .putExtra(WindowStreamContract.EXTRA_WINDOW_STREAM, true)
+                    .putExtra(WindowStreamContract.EXTRA_WINDOW_ID, 4242L)
+                    .putExtra(WindowStreamContract.EXTRA_WINDOW_SLOT, 1)
+                    .putExtra(WindowStreamContract.EXTRA_WINDOW_TITLE, "Notepad"))
+            } finally {
+                monitor.removeLifecycleCallback(callback)
+            }
+            scenario.use {
+                settle()
+                scenario.onActivity { game ->
+                    assertTrue(game.isWindowStream)
+                    assertNull("Window stream must not attach the left control bar",
+                        field(game, "spatialStreamControls"))
+                    val manager = field(game, "performanceOverlayManager") as PerformanceOverlayManager
+                    val layer = field(manager, "spatialLayer")
+                    assertNotNull(layer)
+                    assertEquals("MoonlightPerformanceWindow1", field(layer!!, "windowId"))
+                    val jitterManager = field(game, "jitterMonitorManager") as JitterMonitorManager
+                    jitterManager.setEnabled(true)
+                    val jitterLayer = field(jitterManager, "spatialLayer")
+                    assertNotNull(jitterLayer)
+                    assertEquals("MoonlightJitterWindow1", field(jitterLayer!!, "windowId"))
+                    jitterManager.setEnabled(false)
+                    game.setPerformanceOverlayMode(Game.PerformanceOverlayMode.FLOATING)
+                    assertTrue(game.prefConfig.enablePerfOverlay)
+                    assertTrue(context.getSharedPreferences("window1_performance_preferences",
+                        Context.MODE_PRIVATE).getBoolean("checkbox_enable_perf_overlay", false))
+                    assertFalse("Window toggle must not change the main stream pref",
+                        global.getBoolean("checkbox_enable_perf_overlay", false))
+                    game.setPerformanceOverlayMode(Game.PerformanceOverlayMode.HIDDEN)
+                }
+            }
+        } finally {
+            prefs.zip(saved).forEach { (p, values) ->
+                val e = p.edit().clear()
+                values.forEach { (key, value) ->
+                    when (value) {
+                        is Boolean -> e.putBoolean(key, value)
+                        is String -> e.putString(key, value)
+                        is Int -> e.putInt(key, value)
+                        is Long -> e.putLong(key, value)
+                        is Float -> e.putFloat(key, value)
+                        is Set<*> -> e.putStringSet(key, value.filterIsInstance<String>().toSet())
+                    }
+                }
                 e.commit()
             }
         }

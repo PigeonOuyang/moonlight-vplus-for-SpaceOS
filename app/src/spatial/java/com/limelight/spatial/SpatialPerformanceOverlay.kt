@@ -1,7 +1,6 @@
 package com.limelight.spatial
 
 import android.app.Activity
-import android.content.Context
 import android.graphics.PixelFormat
 import android.os.Bundle
 import android.view.Gravity
@@ -17,6 +16,7 @@ import com.limelight.R
 import com.limelight.perfhud.PerfOverlaySnapPolicy.Guide
 import com.limelight.perfhud.PerfHudLayout
 import com.limelight.perfhud.PerfHudView
+import com.limelight.preferences.PerformancePreferences
 import com.limelight.preferences.PreferenceConfiguration.PerfOverlayPosition
 import com.pico.spatial.core.platform.SpatialBuild
 import com.pico.spatial.ui.platform.containers.openWindowContainer
@@ -31,7 +31,13 @@ object SpatialPerformanceOverlay {
         PERFORMANCE("spatial_performance_overlay", PerformanceWindowActivity.ID,
             R.string.game_menu_toggle_performance_overlay, PerformanceLayerPlacement.Side.TOP),
         JITTER("spatial_jitter_monitor", JitterWindowActivity.ID,
-            R.string.title_enable_jitter_monitor, PerformanceLayerPlacement.Side.LEFT)
+            R.string.title_enable_jitter_monitor, PerformanceLayerPlacement.Side.LEFT);
+
+        fun windowId(activity: Activity): String {
+            val slot = WindowStreamSlots.slotOf(activity)?.plus(1)
+                ?: PerformancePreferences.windowSlot(activity)
+            return PerformanceOverlayWindowIds.scoped(windowId, slot)
+        }
     }
     internal data class LaunchPlacement(val ownerId: Int, val side: PerformanceLayerPlacement.Side,
         val created: Long, val session: String)
@@ -47,7 +53,7 @@ object SpatialPerformanceOverlay {
     /** Reparents the original panel; metrics and drawing remain with its original manager. */
     internal class Layer(private val activity: Activity, private val overlay: View,
         private val panel: Panel = Panel.PERFORMANCE) : SpatialPerformanceLayer {
-        internal val windowId get() = panel.windowId
+        internal val windowId: String = panel.windowId(activity)
         private val decor = activity.window.decorView
         private val originalParent = overlay.parent as ViewGroup
         private val originalIndex = originalParent.indexOfChild(overlay)
@@ -74,7 +80,7 @@ object SpatialPerformanceOverlay {
         }
         private val density = activity.resources.displayMetrics.density
         private val placement = PerformanceLayerPlacement(dp(24), dp(32))
-        private val prefs = activity.getSharedPreferences(panel.prefsName, Context.MODE_PRIVATE)
+        private val prefs = PerformancePreferences.spatialPrefs(activity, panel.prefsName)
         private var params: WindowManager.LayoutParams? = null
         private var visible = false
         private var locked = false
@@ -431,7 +437,7 @@ object SpatialPerformanceOverlay {
         private fun openFloating() {
             opening = true
             openingSide = placement.state.side
-            launchPlacements[panel.windowId] = LaunchPlacement(NativeSpatialWindows.performanceOwnerId(activity),
+            launchPlacements[windowId] = LaunchPlacement(NativeSpatialWindows.performanceOwnerId(activity),
                 placement.state.side, android.os.SystemClock.uptimeMillis(), session)
             // Opening another Activity ends the current Android pointer dispatch.
             // Commit the boundary transition before Game.onPause cancels its gestures.
@@ -443,7 +449,7 @@ object SpatialPerformanceOverlay {
             try {
                 // The named SDK path evaluates Placement and passes it to SpaceOS.
                 // A plain startActivity only reads manifest metadata and loses that placement.
-                activity.openWindowContainer(panel.windowId,
+                activity.openWindowContainer(windowId,
                     null, Bundle().apply { putString(PerformanceWindowActivity.KEY, session) })
             } catch (error: RuntimeException) {
                 opening = false
@@ -542,8 +548,8 @@ object SpatialPerformanceOverlay {
         }
 
         private fun clearLaunchPlacement() {
-            if (launchPlacements[panel.windowId]?.session == session)
-                launchPlacements.remove(panel.windowId)
+            if (launchPlacements[windowId]?.session == session)
+                launchPlacements.remove(windowId)
         }
 
         override fun close() {

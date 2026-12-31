@@ -350,6 +350,9 @@ class PreferenceConfiguration internal constructor(val supportsDesktopMouseMode:
      * @return 是否成功
      */
     fun writePreferences(context: Context, synchronous: Boolean): Boolean {
+        if (PerformancePreferences.windowSlot(context) != null) {
+            return writePerformancePreferences(context, synchronous)
+        }
         val prefs = PreferenceManager.getDefaultSharedPreferences(context) ?: return false
 
         return try {
@@ -474,6 +477,36 @@ class PreferenceConfiguration internal constructor(val supportsDesktopMouseMode:
                 .putBoolean(GYRO_TO_RIGHT_STICK_PREF_STRING, gyroToRightStick)
                 .putBoolean(GYRO_TO_MOUSE_PREF_STRING, gyroToMouse)
 
+            if (synchronous) {
+                editor.commit()
+            } else {
+                editor.apply()
+                true
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
+    /** Persists only the performance/jitter overlay fields in the caller's scope. */
+    fun writePerformancePreferences(context: Context, synchronous: Boolean = false): Boolean {
+        return try {
+            val editor = PerformancePreferences.defaultPrefs(context).edit()
+                .putBoolean(ENABLE_PERF_OVERLAY_STRING, enablePerfOverlay)
+                .putBoolean(ENABLE_JITTER_MONITOR_STRING, enableJitterMonitor)
+                .putBoolean(PERF_OVERLAY_LOCKED_STRING, perfOverlayLocked)
+                .putInt(PERF_OVERLAY_BG_OPACITY_STRING, perfOverlayBgOpacity)
+                .putString(
+                    PERF_OVERLAY_ORIENTATION_STRING,
+                    getPerfOverlayOrientationPreferenceString(perfOverlayOrientation)
+                )
+                .putString(
+                    PERF_OVERLAY_POSITION_STRING,
+                    getPerfOverlayPositionPreferenceString(perfOverlayPosition)
+                )
+                .putString(PERF_OVERLAY_CLOCK_FORMAT_STRING, perfOverlayClockFormat)
+                .putString(PERF_OVERLAY_STYLE_STRING, perfOverlayStyle.prefValue)
             if (synchronous) {
                 editor.commit()
             } else {
@@ -1746,24 +1779,36 @@ class PreferenceConfiguration internal constructor(val supportsDesktopMouseMode:
                 DEFAULT_HDR_MODE
             }
             config.enablePip = prefs.getBoolean(ENABLE_PIP_PREF_STRING, DEFAULT_ENABLE_PIP)
-            config.enablePerfOverlay = prefs.getBoolean(ENABLE_PERF_OVERLAY_STRING, DEFAULT_ENABLE_PERF_OVERLAY)
-            config.enableJitterMonitor = prefs.getBoolean(ENABLE_JITTER_MONITOR_STRING, DEFAULT_ENABLE_JITTER_MONITOR)
-            config.perfOverlayLocked = prefs.getBoolean(PERF_OVERLAY_LOCKED_STRING, DEFAULT_PERF_OVERLAY_LOCKED)
-            config.perfOverlayBgOpacity = prefs.getInt(PERF_OVERLAY_BG_OPACITY_STRING, DEFAULT_PERF_OVERLAY_BG_OPACITY).coerceIn(0, 100)
+            config.enablePerfOverlay = PerformancePreferences.getBoolean(
+                context, ENABLE_PERF_OVERLAY_STRING, DEFAULT_ENABLE_PERF_OVERLAY
+            )
+            config.enableJitterMonitor = PerformancePreferences.getBoolean(
+                context, ENABLE_JITTER_MONITOR_STRING, DEFAULT_ENABLE_JITTER_MONITOR
+            )
+            config.perfOverlayLocked = PerformancePreferences.getBoolean(
+                context, PERF_OVERLAY_LOCKED_STRING, DEFAULT_PERF_OVERLAY_LOCKED
+            )
+            config.perfOverlayBgOpacity = PerformancePreferences.getInt(
+                context, PERF_OVERLAY_BG_OPACITY_STRING, DEFAULT_PERF_OVERLAY_BG_OPACITY
+            ).coerceIn(0, 100)
             config.gameMenuOpacity = prefs.getInt(
                 GAME_MENU_OPACITY_PREF_STRING,
                 DEFAULT_GAME_MENU_OPACITY
             ).coerceIn(MIN_GAME_MENU_OPACITY, MAX_GAME_MENU_OPACITY)
 
             // 读取性能覆盖层方向和位置设置
-            val perfOverlayOrientationStr = prefs.getString(PERF_OVERLAY_ORIENTATION_STRING, DEFAULT_PERF_OVERLAY_ORIENTATION)
+            val perfOverlayOrientationStr = PerformancePreferences.getString(
+                context, PERF_OVERLAY_ORIENTATION_STRING, DEFAULT_PERF_OVERLAY_ORIENTATION
+            )
             config.perfOverlayOrientation = if ("vertical" == perfOverlayOrientationStr) {
                 PerfOverlayOrientation.VERTICAL
             } else {
                 PerfOverlayOrientation.HORIZONTAL
             }
 
-            val perfOverlayPositionStr = prefs.getString(PERF_OVERLAY_POSITION_STRING, DEFAULT_PERF_OVERLAY_POSITION)
+            val perfOverlayPositionStr = PerformancePreferences.getString(
+                context, PERF_OVERLAY_POSITION_STRING, DEFAULT_PERF_OVERLAY_POSITION
+            )
             config.perfOverlayPosition = when (perfOverlayPositionStr) {
                 "bottom" -> PerfOverlayPosition.BOTTOM
                 "top_left" -> PerfOverlayPosition.TOP_LEFT
@@ -1772,9 +1817,8 @@ class PreferenceConfiguration internal constructor(val supportsDesktopMouseMode:
                 "bottom_right" -> PerfOverlayPosition.BOTTOM_RIGHT
                 else -> PerfOverlayPosition.TOP
             }
-            val perfOverlayClockFormat = prefs.getString(
-                PERF_OVERLAY_CLOCK_FORMAT_STRING,
-                DEFAULT_PERF_OVERLAY_CLOCK_FORMAT
+            val perfOverlayClockFormat = PerformancePreferences.getString(
+                context, PERF_OVERLAY_CLOCK_FORMAT_STRING, DEFAULT_PERF_OVERLAY_CLOCK_FORMAT
             ) ?: DEFAULT_PERF_OVERLAY_CLOCK_FORMAT
             config.perfOverlayClockFormat = when (perfOverlayClockFormat) {
                 "system_seconds", "24_minutes", "24_seconds", "12_minutes", "12_seconds" ->
@@ -1782,7 +1826,9 @@ class PreferenceConfiguration internal constructor(val supportsDesktopMouseMode:
                 else -> DEFAULT_PERF_OVERLAY_CLOCK_FORMAT
             }
             config.perfOverlayStyle = PerfHudDensity.fromPreference(
-                prefs.getString(PERF_OVERLAY_STYLE_STRING, PerfHudDensity.DEFAULT.prefValue)
+                PerformancePreferences.getString(
+                    context, PERF_OVERLAY_STYLE_STRING, PerfHudDensity.DEFAULT.prefValue
+                )
             )
 
             config.bindAllUsb = prefs.getBoolean(BIND_ALL_USB_STRING, DEFAULT_BIND_ALL_USB)

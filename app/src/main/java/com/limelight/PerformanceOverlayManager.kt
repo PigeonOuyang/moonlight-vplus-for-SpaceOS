@@ -38,7 +38,6 @@ import android.widget.Toast
 
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
-import androidx.preference.PreferenceManager
 
 import com.limelight.utils.AppSwitchStyle
 import com.limelight.utils.AppSwitchView
@@ -62,6 +61,7 @@ import com.limelight.perfhud.PerfHudView
 import com.limelight.perfhud.PerfHudVisibility
 import com.limelight.perfhud.PerfMood
 import com.limelight.preferences.PerfOverlayDisplayItemsPreference
+import com.limelight.preferences.PerformancePreferences
 import com.limelight.preferences.PreferenceConfiguration
 import com.limelight.ui.CenterAlignedImageSpan
 import com.limelight.ui.StreamView
@@ -122,7 +122,7 @@ class PerformanceOverlayManager(
         prefConfig.enablePerfOverlay = true
         configurePerformanceOverlay()
         applyOverlayState()
-        prefConfig.writePreferences(activity)
+        prefConfig.writePerformancePreferences(activity)
     }
     private val clockUpdateRunnable = object : Runnable {
         override fun run() {
@@ -138,7 +138,7 @@ class PerformanceOverlayManager(
     }
 
     private val overlayPrefs: SharedPreferences by lazy {
-        activity.getSharedPreferences("performance_overlay", Activity.MODE_PRIVATE)
+        PerformancePreferences.overlayPrefs(activity)
     }
 
     private var requestedPerformanceOverlayVisibility = View.GONE
@@ -235,7 +235,9 @@ class PerformanceOverlayManager(
 
     val hasCustomPerfOverlayPosition: Boolean
         get() = if (activeSpatialLayer != null)
-            activity.getSharedPreferences("spatial_performance_overlay", Context.MODE_PRIVATE).getBoolean("custom", false)
+            PerformancePreferences.spatialPrefs(
+                activity, PerformancePreferences.SPATIAL_PERFORMANCE_PREFS_BASE
+            ).getBoolean("custom", false)
         else overlayPrefs.getBoolean("has_custom_position", false)
 
     /**
@@ -1657,7 +1659,7 @@ class PerformanceOverlayManager(
     private fun setJitterMonitorEnabled(enabled: Boolean) {
         if (prefConfig.enableJitterMonitor == enabled) return
         prefConfig.enableJitterMonitor = enabled
-        prefConfig.writePreferences(activity)
+        prefConfig.writePerformancePreferences(activity)
         onJitterMonitorChanged(enabled)
     }
 
@@ -1705,7 +1707,7 @@ class PerformanceOverlayManager(
             PreferenceConfiguration.PerfOverlayOrientation.VERTICAL -> "vertical"
             PreferenceConfiguration.PerfOverlayOrientation.HORIZONTAL -> "horizontal"
         }
-        val editor = PreferenceManager.getDefaultSharedPreferences(activity).edit()
+        val editor = PerformancePreferences.editDefault(activity)
             .putString(KEY_DEFAULT_ORIENTATION, value)
         return if (synchronous) editor.commit() else {
             editor.apply()
@@ -1875,7 +1877,7 @@ class PerformanceOverlayManager(
         migrateLegacyPositionForStyleChange()
         ++overlayStyleGeneration
         prefConfig.perfOverlayStyle = style
-        prefConfig.writePreferences(activity)
+        prefConfig.writePerformancePreferences(activity)
         refreshOverlayNow()
         if (announce) {
             showHudToast(activity.getString(R.string.perf_hud_style_changed, styleName(style)))

@@ -1,6 +1,7 @@
 package com.limelight.nvstream.http
 
 import android.annotation.SuppressLint
+import java.io.ByteArrayOutputStream
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
@@ -48,6 +49,8 @@ import com.limelight.LimeLog
 import com.limelight.nvstream.ConnectionContext
 import com.limelight.nvstream.http.PairingManager.PairState
 import com.limelight.nvstream.jni.MoonBridge
+import com.limelight.spatial.HostWindowInfo
+import com.limelight.spatial.HostWindowSnapshot
 
 import okhttp3.Call
 import okhttp3.ConnectionPool
@@ -947,6 +950,140 @@ class NvHTTP(
         } catch (e: org.json.JSONException) {
             throw IOException("Failed to parse rotate display response: ${e.message}", e)
         }
+    }
+
+    @Throws(IOException::class, InterruptedException::class)
+    fun getHostWindows(): List<HostWindowInfo> = getHostWindowSnapshot().windows
+
+    @Throws(IOException::class, InterruptedException::class)
+    fun getHostWindowSnapshot(): HostWindowSnapshot {
+        val url = getHttpsUrl(true).newBuilder()
+            .addPathSegment("windows")
+            .build()
+        val request = Request.Builder().url(url).get().build()
+        return executeRequest(httpClientLongConnectTimeout, request).use { response ->
+            if (!response.isSuccessful) {
+                throw HostHttpResponseException(response.code, response.message)
+            }
+            val body = readBoundedResponse(
+                response.body,
+                SunshineWindowHost.MAX_WINDOW_LIST_BYTES,
+                "Window list"
+            )
+            SunshineWindowHost.parseHostWindowSnapshot(String(body, Charsets.UTF_8))
+        }
+    }
+
+    @Throws(IOException::class, InterruptedException::class)
+    fun getHostWindowIcon(windowId: Long): ByteArray? {
+        require(windowId > 0L) { "windowId must be positive" }
+        val url = getHttpsUrl(true).newBuilder()
+            .addPathSegment("window-icon")
+            .addQueryParameter("id", windowId.toString())
+            .build()
+        val request = Request.Builder().url(url).get().build()
+        return executeRequest(httpClientLongConnectTimeout, request).use { response ->
+            when {
+                response.code == 404 -> null
+                !response.isSuccessful -> throw HostHttpResponseException(response.code, response.message)
+                else -> readBoundedResponse(
+                    response.body,
+                    SunshineWindowHost.MAX_WINDOW_ICON_BYTES,
+                    "Window icon"
+                )
+            }
+        }
+    }
+
+    @Throws(IOException::class, InterruptedException::class)
+    fun getHostWindowFrame(windowId: Long): ByteArray? {
+        require(windowId > 0L) { "windowId must be positive" }
+        val url = getHttpsUrl(true).newBuilder()
+            .addPathSegment("window-frame")
+            .addQueryParameter("id", windowId.toString())
+            .build()
+        val request = Request.Builder().url(url).get().build()
+        return executeRequest(httpClientLongConnectTimeout, request).use { response ->
+            when {
+                response.code == 404 -> null
+                !response.isSuccessful -> throw HostHttpResponseException(response.code, response.message)
+                else -> readBoundedResponse(
+                    response.body,
+                    SunshineWindowHost.MAX_WINDOW_FRAME_BYTES,
+                    "Window frame"
+                )
+            }
+        }
+    }
+
+    @Throws(IOException::class, InterruptedException::class)
+    fun resizeHostWindow(windowId: Long, width: Int, height: Int): Boolean {
+        val payload = SunshineWindowHost.buildWindowResizeJson(windowId, width, height)
+        val url = getHttpsUrl(true).newBuilder()
+            .addPathSegments("window/action")
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .post(payload.toRequestBody("application/json; charset=utf-8".toMediaTypeOrNull()))
+            .addHeader("Content-Type", "application/json")
+            .build()
+        return executeRequest(httpClientLongConnectTimeout, request).use { response ->
+            if (!response.isSuccessful) {
+                return@use false
+            }
+            val body = response.body.string()
+            if (verbose) LimeLog.info("$url -> $body")
+            SunshineWindowHost.parseWindowActionResponse(body)
+        }
+    }
+
+    /** Restores the host window to the primary stream screen without closing its process. */
+    @Throws(IOException::class, InterruptedException::class)
+    fun returnHostWindow(windowId: Long): Boolean =
+        requestHostWindowAction(windowId, SunshineWindowHost.ACTION_RETURN)
+
+    @Throws(IOException::class, InterruptedException::class)
+    fun requestHostWindowAction(windowId: Long, action: String): Boolean {
+        val payload = SunshineWindowHost.buildWindowActionJson(windowId, action)
+        val url = getHttpsUrl(true).newBuilder()
+            .addPathSegments("window/action")
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .post(payload.toRequestBody("application/json; charset=utf-8".toMediaTypeOrNull()))
+            .addHeader("Content-Type", "application/json")
+            .build()
+        return executeRequest(httpClientLongConnectTimeout, request).use { response ->
+            if (!response.isSuccessful) {
+                return@use false
+            }
+            val body = response.body.string()
+            if (verbose) LimeLog.info("$url -> $body")
+            SunshineWindowHost.parseWindowActionResponse(body)
+        }
+    }
+
+    private fun readBoundedResponse(body: ResponseBody, maxBytes: Long, label: String): ByteArray {
+        val declared = body.contentLength()
+        if (declared > maxBytes) {
+            throw IOException("$label response too large ($declared bytes)")
+        }
+        val initialCapacity = if (declared in 1..maxBytes) declared.toInt() else 8192
+        val output = ByteArrayOutputStream(initialCapacity)
+        val buffer = ByteArray(8192)
+        body.byteStream().use { input ->
+            var total = 0L
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                total += read
+                if (total > maxBytes) {
+                    throw IOException("$label response exceeds $maxBytes bytes")
+                }
+                output.write(buffer, 0, read)
+            }
+        }
+        return output.toByteArray()
     }
 
     @Throws(XmlPullParserException::class, IOException::class)

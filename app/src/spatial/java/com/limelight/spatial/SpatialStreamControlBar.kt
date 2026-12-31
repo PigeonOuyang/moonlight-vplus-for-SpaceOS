@@ -29,7 +29,8 @@ import kotlin.math.roundToInt
 
 object SpatialStreamControlBar {
     fun attach(game: Game): SpatialStreamControls? =
-        if (SpatialBuild.isSpatialPlatform()) Bar(game) else null
+        if (WindowStreamContract.shouldAttachSpatialStreamControls(
+                game.isWindowStream, SpatialBuild.isSpatialPlatform())) Bar(game) else null
 
     internal class Bar(private val game: Game) : SpatialStreamControls {
         private val decor = game.window.decorView

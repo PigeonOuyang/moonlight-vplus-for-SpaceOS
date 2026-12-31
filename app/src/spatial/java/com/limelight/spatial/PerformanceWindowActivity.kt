@@ -35,7 +35,7 @@ open class PerformanceWindowActivity : ComponentActivity() {
     }
 
     companion object {
-        const val ID = "MoonlightPerformance"
+        const val ID = PerformanceOverlayWindowIds.PERFORMANCE
         const val KEY = "moonlight.performance.session"
         private const val EXTRA_DATA = "pico_os_extra_data_bundle"
     }

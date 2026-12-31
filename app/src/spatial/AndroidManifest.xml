@@ -45,5 +45,333 @@
             <meta-data android:name="pico.spatial.windowcontainer.resizerestriction" android:value="1" />
             <meta-data android:name="pico.spatial.windowcontainer.materialbackground" android:value="0" />
         </activity>
+        <activity android:name=".spatial.WindowStreamActivity1"
+            android:exported="false"
+            android:process=":window1"
+            android:theme="@style/StreamTheme"
+            android:launchMode="singleTask"
+            android:enableOnBackInvokedCallback="false"
+            android:windowSoftInputMode="adjustNothing|stateHidden"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection|density"
+            android:excludeFromRecents="false">
+            <meta-data android:name="pico.spatial.windowcontainer.id" android:value="MoonlightWindow1" />
+            <meta-data android:name="pico.spatial.windowcontainer.defaultsize" android:value="1280x720" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizetype" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizerestriction" android:value="0" />
+            <meta-data android:name="pico.spatial.windowcontainer.materialbackground" android:value="0" />
+        </activity>
+        <activity android:name=".spatial.WindowStreamActivity2"
+            android:exported="false"
+            android:process=":window2"
+            android:theme="@style/StreamTheme"
+            android:launchMode="singleTask"
+            android:enableOnBackInvokedCallback="false"
+            android:windowSoftInputMode="adjustNothing|stateHidden"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection|density"
+            android:excludeFromRecents="false">
+            <meta-data android:name="pico.spatial.windowcontainer.id" android:value="MoonlightWindow2" />
+            <meta-data android:name="pico.spatial.windowcontainer.defaultsize" android:value="1280x720" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizetype" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizerestriction" android:value="0" />
+            <meta-data android:name="pico.spatial.windowcontainer.materialbackground" android:value="0" />
+        </activity>
+        <activity android:name=".spatial.WindowStreamActivity3"
+            android:exported="false"
+            android:process=":window3"
+            android:theme="@style/StreamTheme"
+            android:launchMode="singleTask"
+            android:enableOnBackInvokedCallback="false"
+            android:windowSoftInputMode="adjustNothing|stateHidden"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection|density"
+            android:excludeFromRecents="false">
+            <meta-data android:name="pico.spatial.windowcontainer.id" android:value="MoonlightWindow3" />
+            <meta-data android:name="pico.spatial.windowcontainer.defaultsize" android:value="1280x720" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizetype" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizerestriction" android:value="0" />
+            <meta-data android:name="pico.spatial.windowcontainer.materialbackground" android:value="0" />
+        </activity>
+        <activity android:name=".spatial.WindowStreamActivity4"
+            android:exported="false"
+            android:process=":window4"
+            android:theme="@style/StreamTheme"
+            android:launchMode="singleTask"
+            android:enableOnBackInvokedCallback="false"
+            android:windowSoftInputMode="adjustNothing|stateHidden"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection|density"
+            android:excludeFromRecents="false">
+            <meta-data android:name="pico.spatial.windowcontainer.id" android:value="MoonlightWindow4" />
+            <meta-data android:name="pico.spatial.windowcontainer.defaultsize" android:value="1280x720" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizetype" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizerestriction" android:value="0" />
+            <meta-data android:name="pico.spatial.windowcontainer.materialbackground" android:value="0" />
+        </activity>
+        <activity android:name=".spatial.WindowStreamActivity5"
+            android:exported="false"
+            android:process=":window5"
+            android:theme="@style/StreamTheme"
+            android:launchMode="singleTask"
+            android:enableOnBackInvokedCallback="false"
+            android:windowSoftInputMode="adjustNothing|stateHidden"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection|density"
+            android:excludeFromRecents="false">
+            <meta-data android:name="pico.spatial.windowcontainer.id" android:value="MoonlightWindow5" />
+            <meta-data android:name="pico.spatial.windowcontainer.defaultsize" android:value="1280x720" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizetype" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizerestriction" android:value="0" />
+            <meta-data android:name="pico.spatial.windowcontainer.materialbackground" android:value="0" />
+        </activity>
+        <activity android:name=".spatial.WindowStreamActivity6"
+            android:exported="false"
+            android:process=":window6"
+            android:theme="@style/StreamTheme"
+            android:launchMode="singleTask"
+            android:enableOnBackInvokedCallback="false"
+            android:windowSoftInputMode="adjustNothing|stateHidden"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection|density"
+            android:excludeFromRecents="false">
+            <meta-data android:name="pico.spatial.windowcontainer.id" android:value="MoonlightWindow6" />
+            <meta-data android:name="pico.spatial.windowcontainer.defaultsize" android:value="1280x720" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizetype" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizerestriction" android:value="0" />
+            <meta-data android:name="pico.spatial.windowcontainer.materialbackground" android:value="0" />
+        </activity>
+        <activity android:name=".spatial.WindowStreamActivity7"
+            android:exported="false"
+            android:process=":window7"
+            android:theme="@style/StreamTheme"
+            android:launchMode="singleTask"
+            android:enableOnBackInvokedCallback="false"
+            android:windowSoftInputMode="adjustNothing|stateHidden"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection|density"
+            android:excludeFromRecents="false">
+            <meta-data android:name="pico.spatial.windowcontainer.id" android:value="MoonlightWindow7" />
+            <meta-data android:name="pico.spatial.windowcontainer.defaultsize" android:value="1280x720" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizetype" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizerestriction" android:value="0" />
+            <meta-data android:name="pico.spatial.windowcontainer.materialbackground" android:value="0" />
+        </activity>
+        <activity android:name=".spatial.WindowStreamActivity8"
+            android:exported="false"
+            android:process=":window8"
+            android:theme="@style/StreamTheme"
+            android:launchMode="singleTask"
+            android:enableOnBackInvokedCallback="false"
+            android:windowSoftInputMode="adjustNothing|stateHidden"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection|density"
+            android:excludeFromRecents="false">
+            <meta-data android:name="pico.spatial.windowcontainer.id" android:value="MoonlightWindow8" />
+            <meta-data android:name="pico.spatial.windowcontainer.defaultsize" android:value="1280x720" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizetype" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizerestriction" android:value="0" />
+            <meta-data android:name="pico.spatial.windowcontainer.materialbackground" android:value="0" />
+        </activity>
+        <activity android:name="com.limelight.spatial.PerformanceWindowActivity1"
+            android:exported="false"
+            android:process=":window1"
+            android:theme="@style/SpatialPerformanceTheme"
+            android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation"
+            android:excludeFromRecents="false">
+            <meta-data android:name="pico.spatial.windowcontainer.id" android:value="MoonlightPerformanceWindow1" />
+            <meta-data android:name="pico.spatial.windowcontainer.style" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.defaultsize" android:value="480x160" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizetype" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizerestriction" android:value="0" />
+            <meta-data android:name="pico.spatial.windowcontainer.materialbackground" android:value="0" />
+        </activity>
+        <activity android:name="com.limelight.spatial.JitterWindowActivity1"
+            android:exported="false"
+            android:process=":window1"
+            android:theme="@style/SpatialPerformanceTheme"
+            android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation"
+            android:excludeFromRecents="false">
+            <meta-data android:name="pico.spatial.windowcontainer.id" android:value="MoonlightJitterWindow1" />
+            <meta-data android:name="pico.spatial.windowcontainer.style" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.defaultsize" android:value="488x356" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizetype" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizerestriction" android:value="0" />
+            <meta-data android:name="pico.spatial.windowcontainer.materialbackground" android:value="0" />
+        </activity>
+        <activity android:name="com.limelight.spatial.PerformanceWindowActivity2"
+            android:exported="false"
+            android:process=":window2"
+            android:theme="@style/SpatialPerformanceTheme"
+            android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation"
+            android:excludeFromRecents="false">
+            <meta-data android:name="pico.spatial.windowcontainer.id" android:value="MoonlightPerformanceWindow2" />
+            <meta-data android:name="pico.spatial.windowcontainer.style" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.defaultsize" android:value="480x160" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizetype" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizerestriction" android:value="0" />
+            <meta-data android:name="pico.spatial.windowcontainer.materialbackground" android:value="0" />
+        </activity>
+        <activity android:name="com.limelight.spatial.JitterWindowActivity2"
+            android:exported="false"
+            android:process=":window2"
+            android:theme="@style/SpatialPerformanceTheme"
+            android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation"
+            android:excludeFromRecents="false">
+            <meta-data android:name="pico.spatial.windowcontainer.id" android:value="MoonlightJitterWindow2" />
+            <meta-data android:name="pico.spatial.windowcontainer.style" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.defaultsize" android:value="488x356" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizetype" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizerestriction" android:value="0" />
+            <meta-data android:name="pico.spatial.windowcontainer.materialbackground" android:value="0" />
+        </activity>
+        <activity android:name="com.limelight.spatial.PerformanceWindowActivity3"
+            android:exported="false"
+            android:process=":window3"
+            android:theme="@style/SpatialPerformanceTheme"
+            android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation"
+            android:excludeFromRecents="false">
+            <meta-data android:name="pico.spatial.windowcontainer.id" android:value="MoonlightPerformanceWindow3" />
+            <meta-data android:name="pico.spatial.windowcontainer.style" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.defaultsize" android:value="480x160" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizetype" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizerestriction" android:value="0" />
+            <meta-data android:name="pico.spatial.windowcontainer.materialbackground" android:value="0" />
+        </activity>
+        <activity android:name="com.limelight.spatial.JitterWindowActivity3"
+            android:exported="false"
+            android:process=":window3"
+            android:theme="@style/SpatialPerformanceTheme"
+            android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation"
+            android:excludeFromRecents="false">
+            <meta-data android:name="pico.spatial.windowcontainer.id" android:value="MoonlightJitterWindow3" />
+            <meta-data android:name="pico.spatial.windowcontainer.style" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.defaultsize" android:value="488x356" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizetype" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizerestriction" android:value="0" />
+            <meta-data android:name="pico.spatial.windowcontainer.materialbackground" android:value="0" />
+        </activity>
+        <activity android:name="com.limelight.spatial.PerformanceWindowActivity4"
+            android:exported="false"
+            android:process=":window4"
+            android:theme="@style/SpatialPerformanceTheme"
+            android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation"
+            android:excludeFromRecents="false">
+            <meta-data android:name="pico.spatial.windowcontainer.id" android:value="MoonlightPerformanceWindow4" />
+            <meta-data android:name="pico.spatial.windowcontainer.style" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.defaultsize" android:value="480x160" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizetype" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizerestriction" android:value="0" />
+            <meta-data android:name="pico.spatial.windowcontainer.materialbackground" android:value="0" />
+        </activity>
+        <activity android:name="com.limelight.spatial.JitterWindowActivity4"
+            android:exported="false"
+            android:process=":window4"
+            android:theme="@style/SpatialPerformanceTheme"
+            android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation"
+            android:excludeFromRecents="false">
+            <meta-data android:name="pico.spatial.windowcontainer.id" android:value="MoonlightJitterWindow4" />
+            <meta-data android:name="pico.spatial.windowcontainer.style" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.defaultsize" android:value="488x356" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizetype" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizerestriction" android:value="0" />
+            <meta-data android:name="pico.spatial.windowcontainer.materialbackground" android:value="0" />
+        </activity>
+        <activity android:name="com.limelight.spatial.PerformanceWindowActivity5"
+            android:exported="false"
+            android:process=":window5"
+            android:theme="@style/SpatialPerformanceTheme"
+            android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation"
+            android:excludeFromRecents="false">
+            <meta-data android:name="pico.spatial.windowcontainer.id" android:value="MoonlightPerformanceWindow5" />
+            <meta-data android:name="pico.spatial.windowcontainer.style" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.defaultsize" android:value="480x160" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizetype" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizerestriction" android:value="0" />
+            <meta-data android:name="pico.spatial.windowcontainer.materialbackground" android:value="0" />
+        </activity>
+        <activity android:name="com.limelight.spatial.JitterWindowActivity5"
+            android:exported="false"
+            android:process=":window5"
+            android:theme="@style/SpatialPerformanceTheme"
+            android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation"
+            android:excludeFromRecents="false">
+            <meta-data android:name="pico.spatial.windowcontainer.id" android:value="MoonlightJitterWindow5" />
+            <meta-data android:name="pico.spatial.windowcontainer.style" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.defaultsize" android:value="488x356" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizetype" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizerestriction" android:value="0" />
+            <meta-data android:name="pico.spatial.windowcontainer.materialbackground" android:value="0" />
+        </activity>
+        <activity android:name="com.limelight.spatial.PerformanceWindowActivity6"
+            android:exported="false"
+            android:process=":window6"
+            android:theme="@style/SpatialPerformanceTheme"
+            android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation"
+            android:excludeFromRecents="false">
+            <meta-data android:name="pico.spatial.windowcontainer.id" android:value="MoonlightPerformanceWindow6" />
+            <meta-data android:name="pico.spatial.windowcontainer.style" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.defaultsize" android:value="480x160" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizetype" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizerestriction" android:value="0" />
+            <meta-data android:name="pico.spatial.windowcontainer.materialbackground" android:value="0" />
+        </activity>
+        <activity android:name="com.limelight.spatial.JitterWindowActivity6"
+            android:exported="false"
+            android:process=":window6"
+            android:theme="@style/SpatialPerformanceTheme"
+            android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation"
+            android:excludeFromRecents="false">
+            <meta-data android:name="pico.spatial.windowcontainer.id" android:value="MoonlightJitterWindow6" />
+            <meta-data android:name="pico.spatial.windowcontainer.style" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.defaultsize" android:value="488x356" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizetype" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizerestriction" android:value="0" />
+            <meta-data android:name="pico.spatial.windowcontainer.materialbackground" android:value="0" />
+        </activity>
+        <activity android:name="com.limelight.spatial.PerformanceWindowActivity7"
+            android:exported="false"
+            android:process=":window7"
+            android:theme="@style/SpatialPerformanceTheme"
+            android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation"
+            android:excludeFromRecents="false">
+            <meta-data android:name="pico.spatial.windowcontainer.id" android:value="MoonlightPerformanceWindow7" />
+            <meta-data android:name="pico.spatial.windowcontainer.style" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.defaultsize" android:value="480x160" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizetype" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizerestriction" android:value="0" />
+            <meta-data android:name="pico.spatial.windowcontainer.materialbackground" android:value="0" />
+        </activity>
+        <activity android:name="com.limelight.spatial.JitterWindowActivity7"
+            android:exported="false"
+            android:process=":window7"
+            android:theme="@style/SpatialPerformanceTheme"
+            android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation"
+            android:excludeFromRecents="false">
+            <meta-data android:name="pico.spatial.windowcontainer.id" android:value="MoonlightJitterWindow7" />
+            <meta-data android:name="pico.spatial.windowcontainer.style" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.defaultsize" android:value="488x356" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizetype" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizerestriction" android:value="0" />
+            <meta-data android:name="pico.spatial.windowcontainer.materialbackground" android:value="0" />
+        </activity>
+        <activity android:name="com.limelight.spatial.PerformanceWindowActivity8"
+            android:exported="false"
+            android:process=":window8"
+            android:theme="@style/SpatialPerformanceTheme"
+            android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation"
+            android:excludeFromRecents="false">
+            <meta-data android:name="pico.spatial.windowcontainer.id" android:value="MoonlightPerformanceWindow8" />
+            <meta-data android:name="pico.spatial.windowcontainer.style" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.defaultsize" android:value="480x160" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizetype" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizerestriction" android:value="0" />
+            <meta-data android:name="pico.spatial.windowcontainer.materialbackground" android:value="0" />
+        </activity>
+        <activity android:name="com.limelight.spatial.JitterWindowActivity8"
+            android:exported="false"
+            android:process=":window8"
+            android:theme="@style/SpatialPerformanceTheme"
+            android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation"
+            android:excludeFromRecents="false">
+            <meta-data android:name="pico.spatial.windowcontainer.id" android:value="MoonlightJitterWindow8" />
+            <meta-data android:name="pico.spatial.windowcontainer.style" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.defaultsize" android:value="488x356" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizetype" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizerestriction" android:value="0" />
+            <meta-data android:name="pico.spatial.windowcontainer.materialbackground" android:value="0" />
+        </activity>
     </application>
 </manifest>

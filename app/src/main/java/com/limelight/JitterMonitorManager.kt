@@ -15,6 +15,7 @@ import android.widget.FrameLayout
 
 import com.limelight.binding.video.JitterMonitor
 import com.limelight.binding.video.JitterMonitorView
+import com.limelight.preferences.PerformancePreferences
 import com.limelight.preferences.PreferenceConfiguration
 import com.limelight.spatial.SpatialPerformanceLayer
 import com.limelight.spatial.SpatialPerformanceOverlay
@@ -49,7 +50,7 @@ class JitterMonitorManager(
     private val touchSlop = ViewConfiguration.get(activity).scaledTouchSlop
 
     private val overlayPrefs: SharedPreferences by lazy {
-        activity.getSharedPreferences(PREFS_NAME, Activity.MODE_PRIVATE)
+        PerformancePreferences.jitterOverlayPrefs(activity)
     }
 
     private val tickRunnable = object : Runnable {
@@ -130,6 +131,7 @@ class JitterMonitorManager(
         cancelInteraction()
         stopTicking()
         JitterMonitor.enabled = false
+        JitterMonitor.reset(0, "-")
         spatialLayer?.close()
         spatialLayer = null
         monitorView?.let { view ->
@@ -335,7 +337,6 @@ class JitterMonitorManager(
     ).toInt()
 
     companion object {
-        private const val PREFS_NAME = "jitter_monitor_overlay"
         private const val KEY_HAS_CUSTOM_POSITION = "has_custom_position"
         private const val KEY_LEFT_MARGIN = "left_margin"
         private const val KEY_TOP_MARGIN = "top_margin"

@@ -63,6 +63,7 @@ import com.limelight.nvstream.NvConnectionListener
 import com.limelight.nvstream.RemoteTextContext
 import com.limelight.nvstream.http.NvApp
 import com.limelight.nvstream.http.NvHTTP
+import com.limelight.nvstream.http.SunshineWindowHost
 import com.limelight.nvstream.input.ClipboardSyncManager
 import com.limelight.nvstream.input.MouseButtonPacket
 import com.limelight.nvstream.jni.MoonBridge
@@ -74,6 +75,9 @@ import com.limelight.preferences.BitrateProfileResolver
 import com.limelight.preferences.LegacySettingsModeStore
 import com.limelight.preferences.PreferenceConfiguration
 import com.limelight.services.StreamNotificationService
+import com.limelight.spatial.WindowStreamContract
+import com.limelight.spatial.WindowStreamSlots
+import com.limelight.spatial.WindowStreamHostPolicy
 import com.limelight.ui.CursorView
 import com.limelight.ui.ControllerMouseHud
 import com.limelight.ui.GameGestures
@@ -103,13 +107,19 @@ import com.limelight.services.KeyboardAccessibilityEnabler
 import com.limelight.services.KeyboardAccessibilityService
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.app.PictureInPictureParams
+import android.content.BroadcastReceiver
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Point
 import android.graphics.PixelFormat
 import android.graphics.Rect
@@ -167,7 +177,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 
-class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
+open class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
     OnGenericMotionListener, OnTouchListener, NvConnectionListener, EvdevListener,
     OnSystemUiVisibilityChangeListener, GameGestures, GameMenuAxisSourceLifecycle,
     StreamView.InputCallbacks,
@@ -308,6 +318,43 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
     private var autoEnterPip = false
     private var surfaceCreated = false
     private var spatialVideoOutput: com.limelight.spatial.SpatialVideoOutput? = null
+    private var windowPullOut: com.limelight.spatial.WindowPullOutHandle? = null
+
+    // region ---- Host window streaming ----
+    private val windowStreamId: Long by lazy(LazyThreadSafetyMode.NONE) {
+        if (!WindowStreamContract.isWindowStream(intent)) -1L else {
+            intent.getLongExtra(WindowStreamContract.EXTRA_WINDOW_ID, -1L).takeIf { it > 0L }
+                ?: WindowStreamContract.parseWindowId(intent.getStringExtra(EXTRA_DISPLAY_NAME)) ?: -1L
+        }
+    }
+    internal val isWindowStream: Boolean get() = windowStreamId > 0L
+    private var windowStreamTitle: String? = null
+    private var windowStreamIconPng: ByteArray? = null
+    private var windowStreamIconBitmap: Bitmap? = null
+    private var windowStreamIconHash: Int = Int.MIN_VALUE
+    private var lastTaskDescriptionTitle: String? = null
+    private var lastTaskDescriptionIconHash: Int = Int.MIN_VALUE
+    @Volatile private var windowStreamSyncRunning = false
+    private var windowStreamSyncThread: Thread? = null
+    private var windowStreamActionExecutor: ExecutorService? = null
+    private var hostWindowMinimized = false
+    private var hostWindowStagedSeen = false
+    @Volatile private var hostWindowContainerStateObserved = false
+    @Volatile private var hostWindowCloseRequested = false
+    @Volatile private var windowStreamClosing = false
+    private var windowStreamCloseReceiver: BroadcastReceiver? = null
+    private val windowStreamHandler = Handler(Looper.getMainLooper())
+    private val windowStreamMinimizeRunnable = Runnable {
+        if (!hostWindowContainerStateObserved && !hostWindowMinimized && !isChangingResolution &&
+            WindowStreamHostPolicy.canSendVisibilityAction(
+                isWindowStream, hostWindowCloseRequested || windowStreamClosing,
+                isFinishing, destroying, isDestroyed
+            )
+        ) {
+            minimizeHostWindowIfNeeded()
+        }
+    }
+    // endregion
     var analyticsManager: AnalyticsManager? = null
     var streamStartTime: Long = 0
     var accumulatedStreamTime: Long = 0
@@ -573,6 +620,14 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
             PreferenceConfiguration.isExternalDisplayEnabled(this)
         )
         prefConfig = PreferenceConfiguration.readPreferences(this, initialTargetDisplay)
+        if (WindowStreamContract.isWindowStream(intent)) {
+            val targetWidth = intent.getIntExtra(WindowStreamContract.EXTRA_WINDOW_WIDTH, 0)
+            val targetHeight = intent.getIntExtra(WindowStreamContract.EXTRA_WINDOW_HEIGHT, 0)
+            if (targetWidth > 0 && targetHeight > 0) {
+                prefConfig.width = ((targetWidth / 2) * 2).coerceAtLeast(2)
+                prefConfig.height = ((targetHeight / 2) * 2).coerceAtLeast(2)
+            }
+        }
         val committedDisplaySettings = if (displaySettingsCommitted) DisplayReconnectSettings.capture(prefConfig) else null
         orientationManager = OrientationManager(
             this,
@@ -680,7 +735,9 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         jitterMonitorManager = JitterMonitorManager(this, prefConfig)
         jitterMonitorManager?.initialize()
         spatialAudioHaptics = com.limelight.spatial.SpatialAudioHaptics.create()
-        spatialStreamControls = com.limelight.spatial.SpatialStreamControlBar.attach(this)
+        // Window streams rely on SpaceOS container controls instead of the left augment bar.
+        spatialStreamControls = if (isWindowStream) null
+            else com.limelight.spatial.SpatialStreamControlBar.attach(this)
 
         inputCaptureProvider = InputCaptureManager.getInputCaptureProvider(
             this, this, useAbsoluteTouchpadInput = ::needsRawTouchpadCapture
@@ -721,6 +778,18 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         appName = intent.getStringExtra(EXTRA_APP_NAME)
         pcName = intent.getStringExtra(EXTRA_PC_NAME)
         analyticsManager = AnalyticsManager.getInstance(this)
+        val streamWindowId = windowStreamId
+        val windowStreaming = streamWindowId > 0L
+        if (windowStreaming) {
+            val title = intent.getStringExtra(WindowStreamContract.EXTRA_WINDOW_TITLE)
+                ?.trim()?.takeIf { it.isNotEmpty() }
+                ?: appName?.trim()?.takeIf { it.isNotEmpty() } ?: "Window"
+            windowStreamTitle = title
+            windowStreamIconPng = intent.getByteArrayExtra(WindowStreamContract.EXTRA_WINDOW_ICON)
+            appName = title
+            setTitle(title)
+            applyWindowStreamTaskDescription(title, null)
+        }
 
         val appId = intent.getIntExtra(EXTRA_APP_ID, StreamConfiguration.INVALID_APP_ID)
         val appSupportsHdr = intent.getBooleanExtra(EXTRA_APP_HDR, false)
@@ -731,14 +800,14 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
             app.setCmdList(cmdList)
         }
 
-        if (appId != StreamConfiguration.INVALID_APP_ID && appName != null && appName != "app") {
+        if (!windowStreaming && appId != StreamConfiguration.INVALID_APP_ID && appName != null && appName != "app") {
             val cacheManager = AppCacheManager(this)
             cacheManager.saveAppInfo(intent.getStringExtra(EXTRA_PC_UUID), app)
         }
 
         showProgressOverlay()
 
-        if (appId == StreamConfiguration.INVALID_APP_ID) {
+        if (!windowStreaming && appId == StreamConfiguration.INVALID_APP_ID) {
             finish()
             return
         }
@@ -824,7 +893,12 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
             initializeControllerManager()
         }
 
-        if (prefConfig.usbDriver || prefConfig.dualSenseWirelessBridge || packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_USB_HOST)) {
+        // Each window-stream slot runs in its own process; binding the shared USB
+        // driver service there would steal controllers from the main stream.
+        if (!windowStreaming &&
+            (prefConfig.usbDriver || prefConfig.dualSenseWirelessBridge ||
+                packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_USB_HOST))
+        ) {
             bindUsbDriverService()
         }
 
@@ -882,6 +956,79 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
 
         connectionCallbackHandler = ConnectionCallbackHandler(this)
         bindExternalDisplay()
+        if (!windowStreaming) {
+            windowPullOut = com.limelight.spatial.SpatialPlatform.createWindowPullOut(
+                activity = this,
+                streamView = streamView,
+                videoContentRectProvider = {
+                    android.graphics.RectF(0f, 0f, streamView.width.toFloat(), streamView.height.toFloat())
+                },
+                connProvider = { conn },
+                desktopSizeProvider = { prefConfig.width to prefConfig.height },
+            )?.also { handle ->
+                handle.onBeforePullOut = {
+                    if (::touchInputHandler.isInitialized) {
+                        touchInputHandler.cancelActiveTouchContexts()
+                    }
+                }
+                handle.attach()
+            }
+        }
+        if (windowStreaming) {
+            registerWindowStreamCloseReceiver()
+            startWindowStreamSync()
+        }
+    }
+
+    private fun registerWindowStreamCloseReceiver() {
+        if (!isWindowStream || windowStreamCloseReceiver != null) return
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.action == WindowStreamSlots.ACTION_CLOSE_ALL_WINDOW_STREAMS) {
+                    closeWindowStreamForMainStreamEnd()
+                }
+            }
+        }
+        try {
+            val filter = IntentFilter(WindowStreamSlots.ACTION_CLOSE_ALL_WINDOW_STREAMS)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(receiver, filter)
+            }
+            windowStreamCloseReceiver = receiver
+        } catch (error: Exception) {
+            LimeLog.warning("Window stream close receiver registration failed: ${error.message}")
+        }
+    }
+
+    private fun unregisterWindowStreamCloseReceiver() {
+        val receiver = windowStreamCloseReceiver ?: return
+        windowStreamCloseReceiver = null
+        runCatching { unregisterReceiver(receiver) }
+    }
+
+    /**
+     * The main stream was paused/ended on the headset. Close this window-stream window
+     * quietly (like a normal SpaceOS close, which returns the host window) instead of
+     * showing a connection-terminated error dialog from the host-side disconnect.
+     */
+    private fun closeWindowStreamForMainStreamEnd() {
+        if (!isWindowStream) return
+        runOnUiThread {
+            if (isFinishing || destroying || isDestroyed) return@runOnUiThread
+            LimeLog.info("Window stream: main stream ended; closing window quietly")
+            destroying = true
+            windowStreamClosing = true
+            windowStreamSyncRunning = false
+            windowStreamHandler.removeCallbacks(windowStreamMinimizeRunnable)
+            progressOverlay?.dismiss()
+            progressOverlay = null
+            activeGameMenu?.dismiss()
+            activeGameMenu = null
+            Dialog.closeDialogs()
+            finish()
+        }
     }
 
     private fun getOrCreateKeyboardUIController(): KeyboardUIController? {
@@ -1206,7 +1353,8 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         } else {
             null
         }
-        val displayName = intent.getStringExtra(EXTRA_DISPLAY_NAME)
+        val displayName = windowStreamId.takeIf { it > 0L }?.let(WindowStreamContract::displayNameFor)
+            ?: intent.getStringExtra(EXTRA_DISPLAY_NAME)
         val forceResumeCurrentSession = intent.getBooleanExtra(EXTRA_FORCE_RESUME_CURRENT_SESSION, false)
         val forceLaunchCurrentSession = intent.getBooleanExtra(EXTRA_FORCE_LAUNCH_CURRENT_APP, false)
         val hostRestartFailed = intent.getBooleanExtra(EXTRA_HOST_RESTART_FAILED, false)
@@ -1482,9 +1630,11 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
                 val outputSize = newRenderer.decodedOutputSize()
                 runOnUiThread {
                     if (decoderRenderer !== newRenderer || destroying || isFinishing) return@runOnUiThread
-                    if (!isApplyingDisplaySettings && prefConfig.resolutionScale == 100 && outputSize != null) {
+                    if (!isWindowStream && !isApplyingDisplaySettings && prefConfig.resolutionScale == 100 && outputSize != null) {
                         // A fallback reconnect may encode 720p from an unchanged 4K desktop.
                         // Keep stream choices tied to decoded output, not that desktop notice.
+                        // Window streams keep the host's raw window capture size from
+                        // resolution_change (the encoded resolution may be fixed/upscaled).
                         prefConfig.width = outputSize.first
                         prefConfig.height = outputSize.second
                         conn?.applyResolutionLocally(outputSize.first, outputSize.second)
@@ -1856,7 +2006,10 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         audioVibrationService?.controllerHandler = controllerHandler
         bindAudioHapticsTouchArbitration()
 
-        if (prefConfig.usbDriver || prefConfig.dualSenseWirelessBridge || packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_USB_HOST)) {
+        if (!isWindowStream &&
+            (prefConfig.usbDriver || prefConfig.dualSenseWirelessBridge ||
+                packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_USB_HOST))
+        ) {
             bindUsbDriverService()
         } else {
             usbDriverServiceManager?.refreshListener()
@@ -2371,8 +2524,20 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
 
     override fun onDestroy() {
         destroying = true
+        if (isWindowStream) {
+            windowStreamClosing = true
+            unregisterWindowStreamCloseReceiver()
+        } else if (isFinishing && !isChangingConfigurations) {
+            WindowStreamSlots.requestCloseAllWindowStreams(this)
+        }
+        windowStreamSyncRunning = false
+        windowStreamSyncThread?.interrupt()
+        windowStreamSyncThread = null
+        windowStreamHandler.removeCallbacks(windowStreamMinimizeRunnable)
         suspendAbsoluteMouseLock()
         spatialAudioHaptics.close()
+        windowPullOut?.detach()
+        windowPullOut = null
         spatialStreamControls?.close()
         spatialStreamControls = null
         crownInputDialog?.dismiss()
@@ -2385,6 +2550,8 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         } else {
             spatialOutputToClose?.close()
         }
+        windowStreamActionExecutor?.shutdown()
+        windowStreamActionExecutor = null
         // 会话真正结束(finish)时丢弃未消费的暂存画面;recreate() 重建不在此列
         if (isFinishing) {
             StreamReconnectBackdrop.clear()
@@ -2709,6 +2876,14 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         resolutionSwitchController.onStop(isChangingResolution)
         usbForeground = false
         usbForwarding?.stopForeground()
+
+        if (isWindowStream && !isFinishing && !isChangingResolution) {
+            // Minimizing/hiding a SpaceOS window container stops the Activity but
+            // keeps its dock task. Preserve the session so restoring the window
+            // resumes the existing stream instead of creating a second session.
+            windowStreamKeepAliveInBackground()
+            return
+        }
 
         if (!isFinishing &&
             (isChangingResolution || streamSession.shouldKeepConnectionInBackground(
@@ -3045,13 +3220,30 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         if (usbForwarding?.consumes(event.device) == true) return true
         val view = getMotionEventTargetView()
         if (spatialVideoOutput != null && touchInputHandler.handleSpatialHover(view, event)) return true
-        return touchInputHandler.handleMotionEvent(view, event) || super.onGenericMotionEvent(event)
+        val handled = touchInputHandler.handleMotionEvent(view, event) || super.onGenericMotionEvent(event)
+        logWindowStreamInput("activityMotion", view, event, handled)
+        return handled
     }
 
     override fun onGenericMotion(view: View, event: MotionEvent): Boolean {
         if (usbForwarding?.consumes(event.device) == true) return true
         if (spatialVideoOutput != null && touchInputHandler.handleSpatialHover(view, event)) return true
-        return touchInputHandler.handleMotionEvent(view, event)
+        val handled = touchInputHandler.handleMotionEvent(view, event)
+        logWindowStreamInput("genericMotion", view, event, handled)
+        return handled
+    }
+
+    private var windowStreamInputLogs = 0
+
+    private fun logWindowStreamInput(kind: String, view: View?, event: MotionEvent, handled: Boolean?) {
+        if (!isWindowStream || windowStreamInputLogs >= 120) return
+        windowStreamInputLogs++
+        LimeLog.info(
+            "Window stream input $kind action=${event.actionMasked} source=${event.source} " +
+                "tool=${event.getToolType(0)} ptr=${event.pointerCount} " +
+                "x=${event.x.toInt()} y=${event.y.toInt()} view=${view?.width}x${view?.height} " +
+                "grabbed=$grabbedInput handled=$handled"
+        )
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -3062,8 +3254,17 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
                 view.requestUnbufferedDispatch(event)
             }
         }
-        return touchInputHandler.handleMotionEvent(view, event,
+        if (view === streamView) {
+            val pullOut = windowPullOut
+            if (pullOut != null && pullOut.onTouchEvent(event)) {
+                logWindowStreamInput("touch", view, event, true)
+                return true
+            }
+        }
+        val handled = touchInputHandler.handleMotionEvent(view, event,
             streamCoordinatesAreLocal = spatialVideoOutput != null && view === streamView)
+        logWindowStreamInput("touch", view, event, handled)
+        return handled
     }
 
     /** Returns whether callbacks from [connection] still belong to this session. */
@@ -3109,6 +3310,10 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         runOnUiThread {
             if (destroying || isFinishing || !streamSession.hasAttemptedConnection || isChangingResolution ||
                 resolutionSwitchController.connectionTerminated(errorCode)) return@runOnUiThread
+            if (isWindowStream && WindowStreamSlots.isCloseAllRequested(this@Game)) {
+                closeWindowStreamForMainStreamEnd()
+                return@runOnUiThread
+            }
             val connection = conn ?: return@runOnUiThread
             stopConnection(StreamStopReason.CONNECTION_TERMINATED)
             if (::remoteImeController.isInitialized) {
@@ -3133,10 +3338,32 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         refreshMetaKeyCaptureState()
         orientationManager.connected = true
         updatePipAutoEnter()
+        enforceWindowStreamInitialSize()
         return true
     }
 
+    private var windowStreamInitialSizeApplied = false
+
+    private fun enforceWindowStreamInitialSize() {
+        if (!isWindowStream || windowStreamInitialSizeApplied) return
+        windowStreamInitialSizeApplied = true
+        val targetWidth = intent.getIntExtra(WindowStreamContract.EXTRA_WINDOW_WIDTH, 0)
+        val targetHeight = intent.getIntExtra(WindowStreamContract.EXTRA_WINDOW_HEIGHT, 0)
+        if (targetWidth <= 0 || targetHeight <= 0) return
+        val connection = conn ?: return
+        val id = windowStreamId
+        Thread({
+            try {
+                connection.resizeHostWindow(id, targetWidth, targetHeight)
+            } catch (error: Exception) {
+                LimeLog.warning("Window stream initial size enforcement failed: ${error.message}")
+            }
+        }, "WindowStreamInitialSize").start()
+    }
+
     private fun adoptResumedApp(connection: NvConnection) {
+        // Window-stream identity follows the captured host window title, never a resumed app name.
+        if (isWindowStream) return
         val appId = connection.resumedAppId ?: return
         if (appId == app.appId) return
         val cached = AppCacheManager(this).getAppInfo(computerUuid, appId)
@@ -3168,6 +3395,26 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         }
         setMetaKeyCaptureState(false)
         val connection = conn
+        // Closing a SpaceOS window returns its Windows window to the primary
+        // stream screen instead of terminating the host process. Recreations and
+        // terminal connection errors must not trigger a return.
+        val returnHostWindow = WindowStreamHostPolicy.shouldReturnHostWindow(
+            isWindowStream = windowStreamId > 0L,
+            alreadyRequested = hostWindowCloseRequested,
+            changingConfigurations = isChangingConfigurations,
+            changingResolution = isChangingResolution,
+            activityDestroyed = reason == StreamStopReason.ACTIVITY_DESTROYED,
+            userRequest = reason == StreamStopReason.USER_REQUEST,
+            isFinishing = isFinishing,
+        )
+        if (returnHostWindow) {
+            hostWindowCloseRequested = true
+            windowStreamClosing = true
+            windowStreamHandler.removeCallbacks(windowStreamMinimizeRunnable)
+        } else if (isWindowStream && isFinishing && !isChangingConfigurations) {
+            windowStreamClosing = true
+            windowStreamHandler.removeCallbacks(windowStreamMinimizeRunnable)
+        }
         connection?.requestStop()
 
         val wasConnected = connected
@@ -3204,9 +3451,11 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
             // Update GameManager state to indicate we're no longer in game
             UiHelper.notifyStreamEnded(this)
 
-            // Save current settings for this app before stopping connection
+            // Save current settings for this app before stopping connection.
+            // A window stream reuses the desktop app id, so it must not overwrite
+            // the desktop entry's saved per-app settings.
             val uuid = computerUuid
-            if (uuid != null) {
+            if (uuid != null && !isWindowStream) {
                 // Per-app last settings only carry the normal profile. The metered value is a
                 // global network configuration and must not leak into the next unmetered launch.
                 val settingsForApp = if (activeBitrateProfile == BitrateProfile.METERED) {
@@ -3229,6 +3478,13 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         } else {
             Thread {
                 try {
+                    if (returnHostWindow) {
+                        try {
+                            connection.returnHostWindow(windowStreamId)
+                        } catch (error: Exception) {
+                            LimeLog.warning("Window stream host return failed: ${error.message}")
+                        }
+                    }
                     connection.stop()
                 } finally {
                     directUse?.close()
@@ -3325,6 +3581,13 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
     override fun onStart() {
         super.onStart()
         if (resolutionSwitchController.onStart()) return
+
+        if (isWindowStream) {
+            windowStreamHandler.removeCallbacks(windowStreamMinimizeRunnable)
+            if (hostWindowMinimized && !windowStreamClosing && !hostWindowCloseRequested) {
+                restoreHostWindowIfMinimized()
+            }
+        }
 
         val stoppedVirtualControllerVisibility = restoreVirtualControllerAfterStop()
 
@@ -3869,6 +4132,9 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         // Its loss does not invalidate the independent VideoComponent surface.
         if (spatialVideoOutput?.surface?.isValid == true &&
             streamInForeground && !isFinishing && !destroying) return
+        // A minimized window-stream window keeps its session alive; the decoder
+        // renders into the independent SpaceOS texture, not this input surface.
+        if (isWindowStream && !isFinishing && !destroying) return
 
         // Detach the optional native Surface consumer before Android releases
         // the window. This is a no-op for MediaCodec and prevents a pending
@@ -4615,6 +4881,9 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
     }
 
     fun disconnect() {
+        if (!isWindowStream) {
+            WindowStreamSlots.requestCloseAllWindowStreams(this)
+        }
         performanceOverlayManager?.cancelPendingTasks()
         finish()
     }
@@ -4739,7 +5008,7 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
             }
         )
         performanceOverlayManager?.applyOverlayState()
-        prefConfig.writePreferences(this)
+        prefConfig.writePerformancePreferences(this)
         activeGameMenu?.refreshPerformanceState()
         spatialStreamControls?.refresh()
     }
@@ -4943,6 +5212,297 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         }
     }
 
+    // region ---- Host window streaming ----
+
+    /** Called by the slot Activity with SpaceOS' initial container state. */
+    internal fun onWindowStreamContainerInitialState(onstage: Boolean) {
+        if (!isWindowStream) return
+        runOnUiThread {
+            if (isWindowStream && onstage && !isFinishing && !destroying &&
+                !hostWindowCloseRequested && !windowStreamClosing) {
+                hostWindowStagedSeen = true
+            }
+        }
+    }
+
+    /**
+     * SpaceOS container state events forwarded from the window-stream slot.
+     * `true` = staged (restored), `false` = unstaged (minimized),
+     * `null` = any other state event confirming the observer is delivering.
+     */
+    internal fun onWindowStreamContainerState(onstage: Boolean?) {
+        if (!isWindowStream) return
+        runOnUiThread {
+            if (!WindowStreamHostPolicy.canSendVisibilityAction(
+                    isWindowStream, hostWindowCloseRequested || windowStreamClosing,
+                    isFinishing, destroying, isDestroyed
+                )) return@runOnUiThread
+            hostWindowContainerStateObserved = true
+            when (onstage) {
+                true -> {
+                    hostWindowStagedSeen = true
+                    windowStreamHandler.removeCallbacks(windowStreamMinimizeRunnable)
+                    restoreHostWindowIfMinimized()
+                }
+                false -> if (hostWindowStagedSeen) {
+                    hostWindowStagedSeen = false
+                    windowStreamHandler.removeCallbacks(windowStreamMinimizeRunnable)
+                    minimizeHostWindowIfNeeded()
+                }
+                null -> Unit
+            }
+        }
+    }
+
+    /** Called by the slot Activity before its observer is removed and the slot is released. */
+    internal fun onWindowStreamDetaching(changingConfigurations: Boolean) {
+        if (!isWindowStream || changingConfigurations) return
+        windowStreamClosing = true
+        windowStreamHandler.removeCallbacks(windowStreamMinimizeRunnable)
+    }
+
+    private fun minimizeHostWindowIfNeeded() {
+        if (hostWindowMinimized || !WindowStreamHostPolicy.canSendVisibilityAction(
+                isWindowStream, hostWindowCloseRequested || windowStreamClosing,
+                isFinishing, destroying, isDestroyed
+            )) return
+        hostWindowMinimized = true
+        submitWindowStreamHostAction(SunshineWindowHost.ACTION_MINIMIZE)
+    }
+
+    private fun restoreHostWindowIfMinimized() {
+        if (!hostWindowMinimized || !WindowStreamHostPolicy.canSendVisibilityAction(
+                isWindowStream, hostWindowCloseRequested || windowStreamClosing,
+                isFinishing, destroying, isDestroyed
+            )) return
+        hostWindowMinimized = false
+        submitWindowStreamHostAction(SunshineWindowHost.ACTION_RESTORE)
+    }
+
+    /** Called by SpaceOsVideoOutput after the user resizes the SpaceOS window. */
+    internal fun requestHostWindowResize(width: Int, height: Int) {
+        if (!isWindowStream || isFinishing || destroying || isDestroyed) return
+        val w = width.coerceIn(160, 5400)
+        val h = height.coerceIn(120, 3600)
+        val connection = conn ?: return
+        val id = windowStreamId
+        Thread({
+            try {
+                val ok = connection.resizeHostWindow(id, w, h)
+                LimeLog.info("Window stream resize request ${w}x${h} -> $ok")
+            } catch (error: Exception) {
+                LimeLog.warning("Window stream resize failed: ${error.message}")
+            }
+        }, "WindowStreamResize").apply { isDaemon = true; start() }
+    }
+
+    private fun submitWindowStreamHostAction(action: String) {
+        val id = windowStreamId
+        val connection = conn ?: return
+        if (id <= 0L) return
+        val executor = windowStreamActionExecutor ?: Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "WindowStreamAction").apply { isDaemon = true }
+        }.also { windowStreamActionExecutor = it }
+        val task = Runnable {
+            try {
+                connection.requestHostWindowAction(id, action)
+                LimeLog.info("Window stream host action sent: $action id=$id")
+            } catch (error: Exception) {
+                LimeLog.warning("Window stream host action '$action' failed: ${error.message}")
+            }
+        }
+        try {
+            executor.execute(task)
+        } catch (_: RejectedExecutionException) {
+            Thread(task, "WindowStreamAction").apply {
+                isDaemon = true
+                start()
+            }
+        }
+    }
+
+    /** Keeps the stream alive while a window-stream SpaceOS window is minimized. */
+    private fun windowStreamKeepAliveInBackground() {
+        LimeLog.info("Window stream: onStop intercepted, keeping session alive")
+        if (progressOverlay != null) {
+            progressOverlay?.dismiss()
+            progressOverlay = null
+        }
+        Dialog.closeDialogs()
+        activeGameMenu?.dismiss()
+        activeGameMenu = null
+        virtualControllerVisibleBeforeStop =
+            pipInteractiveOverlayState.virtualControllerVisibleForStop(isVirtualControllerVisible())
+        virtualController?.hide()
+        controllerManager?.hide()
+        spatialStreamControls?.setVisible(false)
+        windowStreamHandler.removeCallbacks(windowStreamMinimizeRunnable)
+        if (windowStreamClosing || hostWindowCloseRequested) return
+        // Prefer SpaceOS container state events; the debounced lifecycle fallback
+        // only runs when no container state observer is available.
+        if (!hostWindowContainerStateObserved && !hostWindowMinimized) {
+            windowStreamHandler.postDelayed(windowStreamMinimizeRunnable, WINDOW_STREAM_MINIMIZE_DELAY_MS)
+        }
+    }
+
+    private fun startWindowStreamSync() {
+        val id = windowStreamId
+        val connection = conn ?: return
+        if (id <= 0L || windowStreamSyncRunning) return
+        windowStreamSyncRunning = true
+        val initialIconPng = windowStreamIconPng
+        val thread = Thread({
+            var lastTitle = windowStreamTitle
+            var lastIconHash = Int.MIN_VALUE
+            var pollsSinceIconCheck = 0
+
+            fun loadIcon(bytes: ByteArray?) {
+                if (bytes == null || bytes.isEmpty()) return
+                val hash = bytes.contentHashCode()
+                if (hash == lastIconHash) return
+                val bitmap = try {
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                } catch (_: Throwable) {
+                    null
+                } ?: return
+                lastIconHash = hash
+                runOnUiThread {
+                    if (!destroying && !isDestroyed && windowStreamId == id) {
+                        applyWindowStreamIcon(hash, bitmap)
+                    }
+                }
+            }
+
+            try {
+                if (WindowStreamSlots.isCloseAllRequested(this@Game)) {
+                    closeWindowStreamForMainStreamEnd()
+                    return@Thread
+                }
+                if (initialIconPng != null && initialIconPng.isNotEmpty()) {
+                    loadIcon(initialIconPng)
+                } else {
+                    val initialIcon = try {
+                        connection.getHostWindowIcon(id)
+                    } catch (_: InterruptedException) {
+                        null
+                    } catch (_: Exception) {
+                        null
+                    }
+                    loadIcon(initialIcon)
+                }
+                while (windowStreamSyncRunning && !destroying && !isFinishing && conn === connection) {
+                    if (WindowStreamSlots.isCloseAllRequested(this@Game)) {
+                        closeWindowStreamForMainStreamEnd()
+                        break
+                    }
+                    if (!connected) {
+                        if (streamSession.isTerminal) break
+                        Thread.sleep(WINDOW_STREAM_SYNC_RETRY_MS)
+                        continue
+                    }
+                    var slept = 0L
+                    while (slept < WINDOW_STREAM_SYNC_INTERVAL_MS && windowStreamSyncRunning &&
+                        !destroying && !isFinishing && conn === connection) {
+                        if (WindowStreamSlots.isCloseAllRequested(this@Game)) {
+                            closeWindowStreamForMainStreamEnd()
+                            return@Thread
+                        }
+                        val step = minOf(100L, WINDOW_STREAM_SYNC_INTERVAL_MS - slept)
+                        Thread.sleep(step)
+                        slept += step
+                    }
+                    if (slept < WINDOW_STREAM_SYNC_INTERVAL_MS) break
+                    val windows = try {
+                        connection.getHostWindows()
+                    } catch (_: InterruptedException) {
+                        break
+                    } catch (_: Exception) {
+                        break
+                    }
+                    var refreshIcon = false
+                    val info = windows.firstOrNull { it.id == id }
+                    if (info != null) {
+                        val title = info.title.trim()
+                        if (title.isNotEmpty() && title != lastTitle) {
+                            lastTitle = title
+                            refreshIcon = true
+                            runOnUiThread {
+                                if (!destroying && !isDestroyed && windowStreamId == id) {
+                                    applyWindowStreamTitle(title)
+                                }
+                            }
+                        }
+                    }
+                    pollsSinceIconCheck++
+                    if (refreshIcon || pollsSinceIconCheck >= WINDOW_STREAM_ICON_POLL_INTERVAL) {
+                        pollsSinceIconCheck = 0
+                        val icon = try {
+                            connection.getHostWindowIcon(id)
+                        } catch (_: InterruptedException) {
+                            break
+                        } catch (_: Exception) {
+                            null
+                        }
+                        loadIcon(icon)
+                    }
+                }
+            } catch (_: InterruptedException) {
+                // Activity teardown interrupts the sync thread.
+            } catch (_: Exception) {
+                // Host unreachable or session ended: stop syncing silently.
+            } finally {
+                windowStreamSyncRunning = false
+            }
+        }, "WindowStreamSync").apply {
+            isDaemon = true
+            start()
+        }
+        windowStreamSyncThread = thread
+    }
+
+    private fun applyWindowStreamTitle(title: String) {
+        if (!isWindowStream || isDestroyed) return
+        if (windowStreamTitle != title) {
+            windowStreamTitle = title
+            appName = title
+            if (::app.isInitialized) app.appName = title
+            setTitle(title)
+        }
+        applyWindowStreamTaskDescription(title, windowStreamIconBitmap)
+    }
+
+    private fun applyWindowStreamIcon(hash: Int, icon: Bitmap) {
+        if (!isWindowStream || isDestroyed || windowStreamIconHash == hash) return
+        windowStreamIconHash = hash
+        windowStreamIconBitmap = icon
+        val title = windowStreamTitle ?: appName ?: return
+        applyWindowStreamTaskDescription(title, icon)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applyWindowStreamTaskDescription(title: String, icon: Bitmap?) {
+        val iconHash = if (icon == null) Int.MIN_VALUE else windowStreamIconHash
+        if (title == lastTaskDescriptionTitle && iconHash == lastTaskDescriptionIconHash) return
+        lastTaskDescriptionTitle = title
+        lastTaskDescriptionIconHash = iconHash
+        // TaskDescription.Builder accepts the Bitmap icon only on newer API
+        // levels; the constructor overload is the compatible path when a decoded
+        // host window icon is available. Label-only updates use the Builder.
+        val description = when {
+            icon != null -> ActivityManager.TaskDescription(title, icon)
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ->
+                ActivityManager.TaskDescription.Builder().setLabel(title).build()
+            else -> ActivityManager.TaskDescription(title)
+        }
+        try {
+            setTaskDescription(description)
+        } catch (error: Exception) {
+            LimeLog.warning("Window stream task description failed: ${error.message}")
+        }
+    }
+
+    // endregion
+
     private fun checkNotificationPermission() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) {
@@ -4985,5 +5545,9 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
 
 
         private const val WHEEL_CLOSE_ANIMATION_MS = 140L
+        private const val WINDOW_STREAM_SYNC_INTERVAL_MS = 1_500L
+        private const val WINDOW_STREAM_SYNC_RETRY_MS = 300L
+        private const val WINDOW_STREAM_ICON_POLL_INTERVAL = 10
+        private const val WINDOW_STREAM_MINIMIZE_DELAY_MS = 600L
     }
 }

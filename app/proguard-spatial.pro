@@ -57,3 +57,6 @@
 -dontwarn com.spatial.app.BaseAppContainer
 -dontwarn com.spatial.app.SpatialContainerCallback
 -dontwarn com.spatial.app.SpatialContainerManager
+# SpaceOS framework callback interface (android.view.SpaceViewHolder$ViewDragCallback)
+# is not in the standard android.jar, so R8 must not strip the SDK implementation.
+-keep class com.pico.spatial.core.container.e1 { *; }

@@ -1,7 +1,7 @@
 package com.limelight.perfhud
 
 import android.content.Context
-import androidx.preference.PreferenceManager
+import com.limelight.preferences.PerformancePreferences
 
 /** Keeps legacy combinations intact until the user chooses one of the two modes. */
 object PerfOverlayGestures {
@@ -31,14 +31,20 @@ object PerfOverlayGestures {
     }
 
     fun read(context: Context): State {
-        val preferences = PreferenceManager.getDefaultSharedPreferences(context)
-        val legacy = context.getSharedPreferences("performance_overlay", Context.MODE_PRIVATE)
-        fun old(key: String): Boolean? = if (legacy.contains(key)) legacy.getBoolean(key, false) else null
-        return resolve(preferences.getString(KEY, null), old(SINGLE), old(DOUBLE), old(LONG))
+        val legacy = PerformancePreferences.overlayPrefs(context)
+        val globalLegacy = if (PerformancePreferences.windowSlot(context) != null) {
+            context.getSharedPreferences(PerformancePreferences.OVERLAY_PREFS_BASE, Context.MODE_PRIVATE)
+        } else legacy
+        fun old(key: String): Boolean? = when {
+            legacy.contains(key) -> legacy.getBoolean(key, false)
+            globalLegacy.contains(key) -> globalLegacy.getBoolean(key, false)
+            else -> null
+        }
+        return resolve(PerformancePreferences.getString(context, KEY, null), old(SINGLE), old(DOUBLE), old(LONG))
     }
 
     fun write(context: Context, mode: String) {
         require(mode == FULL || mode == LONG_ONLY)
-        PreferenceManager.getDefaultSharedPreferences(context).edit().putString(KEY, mode).apply()
+        PerformancePreferences.editDefault(context).putString(KEY, mode).apply()
     }
 }

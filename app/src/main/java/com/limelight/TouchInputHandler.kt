@@ -2209,6 +2209,24 @@ class TouchInputHandler(private val game: Game) {
         releaseDesktopMouseButtons()
     }
 
+    /** Cancels active stream pointer gestures and releases held buttons before a pull-out drag. */
+    fun cancelActiveTouchContexts() {
+        for (context in touchContextMap) {
+            context?.cancelTouch()
+        }
+        cancelNonRootTouchpad()
+        releaseDesktopMouseButtons()
+        // Native touch (enhanced touch / LI_TOUCH_EVENT stream) does not go through
+        // touchContextMap. Without an explicit CANCEL_ALL the host keeps pointer 0 down
+        // at the drag-start position after the controller stops sending events.
+        game.conn?.sendTouchEvent(
+            MoonBridge.LI_TOUCH_EVENT_CANCEL_ALL, 0,
+            0f, 0f, 0f, 0f, 0f, MoonBridge.LI_ROT_UNKNOWN
+        )
+        nativeTouchPointerMap.clear()
+        enhancedTouchRouteOwner.finish()
+    }
+
     fun cancelThreeFingerPanZoom() {
         threeFingerPanZoom.cancel()
     }

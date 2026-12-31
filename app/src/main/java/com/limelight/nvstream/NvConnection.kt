@@ -42,6 +42,7 @@ import com.limelight.nvstream.http.NvHTTP
 import com.limelight.nvstream.http.PairingManager
 import com.limelight.nvstream.http.PairStateTrust
 import com.limelight.nvstream.http.HttpRequestDeadline
+import com.limelight.spatial.HostWindowInfo
 import com.limelight.nvstream.input.MouseButtonPacket
 import com.limelight.nvstream.jni.MoonBridge
 import com.limelight.utils.HdrCapabilityHelper
@@ -166,6 +167,37 @@ open class NvConnection(
      */
     fun createNvHttp(): NvHTTP =
         NvHTTP(context.serverAddress, context.httpsPort, uniqueId, clientName, context.serverCert, cryptoProvider)
+
+    /** Blocking paired-host window list query. Call from a worker thread. */
+    @Throws(IOException::class, InterruptedException::class)
+    fun getHostWindows(): List<HostWindowInfo> = createNvHttp().getHostWindows()
+
+    /** Blocking paired-host window list plus actual host desktop size. Call from a worker thread. */
+    @Throws(IOException::class, InterruptedException::class)
+    fun getHostWindowSnapshot(): com.limelight.spatial.HostWindowSnapshot =
+        createNvHttp().getHostWindowSnapshot()
+
+    /** Blocking paired-host window icon download; null when the host has no icon. Call from a worker thread. */
+    @Throws(IOException::class, InterruptedException::class)
+    fun getHostWindowIcon(windowId: Long): ByteArray? = createNvHttp().getHostWindowIcon(windowId)
+
+    /** Blocking paired-host window frame preview; null when unavailable. Call from a worker thread. */
+    @Throws(IOException::class, InterruptedException::class)
+    fun getHostWindowFrame(windowId: Long): ByteArray? = createNvHttp().getHostWindowFrame(windowId)
+
+    /** Blocking paired-host window action (minimize/restore/return). Call from a worker thread. */
+    @Throws(IOException::class, InterruptedException::class)
+    fun requestHostWindowAction(windowId: Long, action: String): Boolean =
+        createNvHttp().requestHostWindowAction(windowId, action)
+
+    /** Restores the host window to the primary stream screen without closing its process. */
+    @Throws(IOException::class, InterruptedException::class)
+    fun returnHostWindow(windowId: Long): Boolean = createNvHttp().returnHostWindow(windowId)
+
+    /** Blocking paired-host window resize matching the SpaceOS window frame size. Call from a worker thread. */
+    @Throws(IOException::class, InterruptedException::class)
+    fun resizeHostWindow(windowId: Long, width: Int, height: Int): Boolean =
+        createNvHttp().resizeHostWindow(windowId, width, height)
 
     val crownAiStreamMatchesLaunch: Boolean get() = !stopped && confirmedLaunchItem
 

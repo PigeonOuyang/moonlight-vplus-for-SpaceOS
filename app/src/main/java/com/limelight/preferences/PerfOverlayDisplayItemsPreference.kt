@@ -50,14 +50,13 @@ class PerfOverlayDisplayItemsPreference : MultiSelectListPreference {
         ensureHealthMigrated(context)
         super.onAttachedToHierarchy(preferenceManager)
 
-        val prefs = PreferenceManager.getDefaultSharedPreferences(context)
-        if (!prefs.contains(key)) {
+        if (!PerformancePreferences.contains(context, key)) {
             values = getDefaultDisplayItems(context)
         } else if (!UiHelper.hasDisplayableBattery(context)) {
-            val selectedItems = prefs.getStringSet(key, emptySet()) ?: emptySet()
+            val selectedItems = PerformancePreferences.getStringSet(context, key, emptySet()) ?: emptySet()
             if (selectedItems.contains(BATTERY_ITEM)) {
                 val filteredItems = selectedItems.filterNot { it == BATTERY_ITEM }.toSet()
-                prefs.edit().putStringSet(key, filteredItems).apply()
+                PerformancePreferences.editDefault(context).putStringSet(key, filteredItems).apply()
                 values = filteredItems
             }
         }
@@ -71,14 +70,25 @@ class PerfOverlayDisplayItemsPreference : MultiSelectListPreference {
         private const val DEFAULT_ITEMS = "resolution,decoder,render_fps,network_latency,decode_latency,host_latency,packet_loss,battery,health"
 
         private fun ensureHealthMigrated(context: Context) {
-            val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+            val prefs = PerformancePreferences.defaultPrefs(context)
             if (prefs.getBoolean(HEALTH_MIGRATED, false)) return
-            val oldOverlay = context.getSharedPreferences("performance_overlay", Context.MODE_PRIVATE)
+            val globalPrefs = PreferenceManager.getDefaultSharedPreferences(context)
+            // Window-stream slots inherit an already migrated global selection;
+            // they must not re-run the legacy migration with a stale health flag.
+            if (PerformancePreferences.windowSlot(context) != null &&
+                globalPrefs.getBoolean(HEALTH_MIGRATED, false)) return
+            val scopedOverlay = PerformancePreferences.overlayPrefs(context)
+            val oldOverlay = if (PerformancePreferences.windowSlot(context) != null &&
+                !scopedOverlay.contains("hud_health_enabled")
+            ) {
+                context.getSharedPreferences(PerformancePreferences.OVERLAY_PREFS_BASE, Context.MODE_PRIVATE)
+            } else scopedOverlay
             val selected = migrateHealthSelection(
-                prefs.getStringSet(ITEMS_KEY, null) ?: getDefaultDisplayItems(context),
+                PerformancePreferences.getStringSet(context, ITEMS_KEY, null) ?: getDefaultDisplayItems(context),
                 oldOverlay.getBoolean("hud_health_enabled", true)
             )
-            prefs.edit().putStringSet(ITEMS_KEY, selected).putBoolean(HEALTH_MIGRATED, true).apply()
+            PerformancePreferences.editDefault(context)
+                .putStringSet(ITEMS_KEY, selected).putBoolean(HEALTH_MIGRATED, true).apply()
         }
 
         internal fun migrateHealthSelection(items: Set<String>, enabled: Boolean): Set<String> =
@@ -103,14 +113,12 @@ class PerfOverlayDisplayItemsPreference : MultiSelectListPreference {
 
         fun getSelectedItems(context: Context): Set<String>? {
             ensureHealthMigrated(context)
-            val prefs = PreferenceManager.getDefaultSharedPreferences(context)
-            return prefs.getStringSet(ITEMS_KEY, getDefaultDisplayItems(context))
+            return PerformancePreferences.getStringSet(context, ITEMS_KEY, getDefaultDisplayItems(context))
         }
 
         fun setDisplayItems(context: Context, items: Set<String>) {
             ensureHealthMigrated(context)
-            val prefs = PreferenceManager.getDefaultSharedPreferences(context)
-            prefs.edit().putStringSet(ITEMS_KEY, items).apply()
+            PerformancePreferences.editDefault(context).putStringSet(ITEMS_KEY, items).apply()
         }
     }
 }

@@ -46,6 +46,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -76,6 +77,16 @@ internal class SpaceOsVideoOutput(
     private var windowConfigurationJob: Job? = null
     private var currentVideoWidth = videoWidth
     private var currentVideoHeight = videoHeight
+    private val isWindowStream: Boolean =
+        activity is Game && WindowStreamContract.isWindowStream(activity.intent)
+    private var windowStreamInitialResizeDone = false
+    private var windowStreamUserResized = false
+    private var windowStreamLastDecorWidth = 0
+    private var windowStreamLastDecorHeight = 0
+    private var windowStreamProgrammaticResize = false
+    private var windowStreamProgrammaticResizeToken: Any? = null
+    private var windowStreamResizeReportingEnabled = false
+    private var windowStreamPendingResizeJob: Job? = null
     private val windowLayoutReady = mutableStateOf(activity !is Game)
     private val parent = streamView.parent as FrameLayout
     private var videoView = ComposeView(activity)
@@ -95,6 +106,7 @@ internal class SpaceOsVideoOutput(
     }
     private val layoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
         syncBounds()
+        maybeScheduleWindowStreamResize()
     }
     private val preDrawListener = ViewTreeObserver.OnPreDrawListener {
         syncBounds()
@@ -141,7 +153,9 @@ internal class SpaceOsVideoOutput(
         streamView.post {
             if (!closed) {
                 syncBounds()
-                if (activity is Game) {
+                // Window streams wait for the host's raw capture size before sizing
+                // the SpaceOS window, avoiding a distorted 2560x1600 placeholder.
+                if (activity is Game && !isWindowStream) {
                     configureStreamWindow(currentVideoWidth, currentVideoHeight)
                 }
             }
@@ -328,8 +342,9 @@ internal class SpaceOsVideoOutput(
     }
 
     override fun updateVideoSize(width: Int, height: Int): Boolean {
-        if (closed || width <= 0 || height <= 0 ||
-            (currentVideoWidth == width && currentVideoHeight == height)) return false
+        if (closed || width <= 0 || height <= 0) return false
+        if (currentVideoWidth == width && currentVideoHeight == height &&
+            !(isWindowStream && !windowLayoutReady.value)) return false
         currentVideoWidth = width
         currentVideoHeight = height
         if (activity is Game) {
@@ -352,29 +367,86 @@ internal class SpaceOsVideoOutput(
                 }
                 if (!resize.enableNonUniform()) {
                     Log.w("SpaceOsVideoOutput", "Stream window ratio unlock failed")
-                    return@launch
-                }
-                val resized = SpatialContainerUtils.resizeCurrentWindowContainer(
-                    activity, width, height,
-                )
-                Log.i("SpaceOsVideoOutput",
-                    "Stream window size ${width}x${height}px accepted=$resized")
-                if (!resized) {
-                    resize.enableUniform()
-                    return@launch
+                    if (!isWindowStream) return@launch
                 }
                 val decor = activity.window.decorView
-                fun hasStreamSize(): Boolean =
-                    decor.width == width && decor.height == height
-                val applied = withTimeoutOrNull(5_000) {
-                    if (!hasStreamSize()) {
+                if (isWindowStream) {
+                    configureWindowStreamSize(decor, width, height)
+                } else {
+                    val resized = SpatialContainerUtils.resizeCurrentWindowContainer(
+                        activity, width, height,
+                    )
+                    Log.i("SpaceOsVideoOutput",
+                        "Stream window size ${width}x${height}px accepted=$resized")
+                    if (!resized) {
+                        resize.enableUniform()
+                        return@launch
+                    }
+                    if (!awaitDecorSize(decor, width, height)) {
+                        Log.w("SpaceOsVideoOutput",
+                            "Stream window layout timed out: ${decor.width}x${decor.height}px")
+                        resize.enableUniform()
+                        return@launch
+                    }
+                    val enabled = resize.enableUniform()
+                    Log.i("SpaceOsVideoOutput",
+                        "Stream window uniform resize enabled=$enabled: " +
+                            "${decor.width}x${decor.height}px")
+                }
+                // Decor can arrive one pass before StreamView and ComposeView.
+                // Do not create the native culling node in that intermediate
+                // layout: it would inherit the previous window's offset.
+                val viewportReady = awaitViewportLayout(decor)
+                if (viewportReady) {
+                    windowLayoutReady.value = true
+                    rebindVideoViewport()
+                } else {
+                    Log.e("SpaceOsVideoOutput", "Video viewport layout timed out")
+                    if (isWindowStream) {
+                        // A freely resized window can letterbox StreamView inside
+                        // a different container aspect; never leave video blank.
+                        windowLayoutReady.value = true
+                        rebindVideoViewport()
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.e("SpaceOsVideoOutput", "Stream window configuration failed", error)
+            }
+        }
+    }
+
+    /**
+     * Window streams stay freely resizable in both axes. Follow the host window
+     * dimensions only while the user has not resized the SpaceOS window; user
+     * resizes are forwarded to the host so the Windows window matches 1:1.
+     */
+    private suspend fun configureWindowStreamSize(decor: View, width: Int, height: Int) {
+        // Always follow the host's raw window capture size. This keeps the SpaceOS
+        // window exactly 1:1 with the Windows window and snaps it back to the host's
+        // achievable size when Windows clamps an oversized request.
+        val resizeToken = Any()
+        windowStreamProgrammaticResizeToken = resizeToken
+        windowStreamProgrammaticResize = true
+        try {
+            val resized = runCatching {
+                SpatialContainerUtils.resizeCurrentWindowContainer(activity, width, height)
+            }.getOrDefault(false)
+            Log.i("SpaceOsVideoOutput",
+                "Window stream size ${width}x${height}px accepted=$resized")
+            if (resized) {
+                withTimeoutOrNull(2_000) {
+                    if (decor.width != width || decor.height != height) {
                         suspendCancellableCoroutine<Unit> { continuation ->
                             val listener = object : View.OnLayoutChangeListener {
                                 override fun onLayoutChange(
                                     view: View, left: Int, top: Int, right: Int, bottom: Int,
                                     oldLeft: Int, oldTop: Int, oldRight: Int, oldBottom: Int,
                                 ) {
-                                    if (hasStreamSize() && continuation.isActive) {
+                                    if (decor.width == width && decor.height == height &&
+                                        continuation.isActive
+                                    ) {
                                         decor.removeOnLayoutChangeListener(this)
                                         continuation.resume(Unit)
                                     }
@@ -387,59 +459,139 @@ internal class SpaceOsVideoOutput(
                         }
                     }
                     true
-                } == true
-                if (!applied) {
-                    Log.w("SpaceOsVideoOutput",
-                        "Stream window layout timed out: ${decor.width}x${decor.height}px")
-                    resize.enableUniform()
-                    return@launch
                 }
-                val enabled = resize.enableUniform()
+            }
+        } finally {
+            if (windowStreamProgrammaticResizeToken === resizeToken) {
+                windowStreamProgrammaticResize = false
+                windowStreamProgrammaticResizeToken = null
+            }
+        }
+        windowStreamInitialResizeDone = true
+        windowStreamLastDecorWidth = decor.width
+        windowStreamLastDecorHeight = decor.height
+        if (!windowStreamResizeReportingEnabled) {
+            // Let the initial programmatic layout settle before treating later
+            // decor size changes as user resize gestures.
+            windowScope.launch {
+                delay(500)
+                if (!closed) {
+                    val d = activity.window.decorView
+                    if (d.width > 0 && d.height > 0) {
+                        windowStreamLastDecorWidth = d.width
+                        windowStreamLastDecorHeight = d.height
+                    }
+                    windowStreamResizeReportingEnabled = true
+                }
+            }
+        }
+        // Never call resize.enableUniform() for a window stream: the SpaceOS
+        // container remains non-uniform and the video plane follows its bounds.
+    }
+
+    private fun maybeScheduleWindowStreamResize() {
+        if (!isWindowStream || closed || !windowStreamResizeReportingEnabled ||
+            !windowStreamInitialResizeDone || windowStreamProgrammaticResize) return
+        val decor = activity.window.decorView
+        val width = decor.width
+        val height = decor.height
+        if (width <= 0 || height <= 0) return
+        if (width == windowStreamLastDecorWidth && height == windowStreamLastDecorHeight) return
+        windowStreamUserResized = true
+        windowStreamLastDecorWidth = width
+        windowStreamLastDecorHeight = height
+        windowStreamPendingResizeJob?.cancel()
+        windowStreamPendingResizeJob = windowScope.launch {
+            delay(350)
+            if (closed || windowStreamProgrammaticResize) return@launch
+            val current = activity.window.decorView
+            val targetWidth = current.width
+            val targetHeight = current.height
+            if (targetWidth > 0 && targetHeight > 0) {
                 Log.i("SpaceOsVideoOutput",
-                    "Stream window uniform resize enabled=$enabled: " +
-                        "${decor.width}x${decor.height}px")
-                // Decor can arrive one pass before StreamView and ComposeView.
-                // Do not create the native culling node in that intermediate
-                // layout: it would inherit the previous window's offset.
-                val viewportReady = withTimeoutOrNull(5_000) {
-                    suspendCancellableCoroutine<Unit> { continuation ->
-                        val listener = object : ViewTreeObserver.OnPreDrawListener {
-                            override fun onPreDraw(): Boolean {
-                                if (streamView.width == decor.width &&
-                                    streamView.height == decor.height &&
-                                    videoView.width == streamView.width &&
-                                    videoView.height == streamView.height &&
-                                    videoView.left == streamView.left &&
-                                    videoView.top == streamView.top &&
-                                    !videoView.isLayoutRequested && continuation.isActive) {
-                                    decor.viewTreeObserver.removeOnPreDrawListener(this)
-                                    continuation.resume(Unit)
-                                }
-                                return true
-                            }
-                        }
-                        decor.viewTreeObserver.addOnPreDrawListener(listener)
-                        decor.postInvalidateOnAnimation()
-                        continuation.invokeOnCancellation {
-                            if (decor.viewTreeObserver.isAlive) {
-                                decor.viewTreeObserver.removeOnPreDrawListener(listener)
+                    "Window stream user resize -> request host ${targetWidth}x${targetHeight}")
+                (activity as? Game)?.requestHostWindowResize(targetWidth, targetHeight)
+            }
+            // If the host clamps (Windows max track size) or does not send a new
+            // resolution, snap the SpaceOS window back to the last host size so no
+            // transparent letterbox band remains.
+            delay(1_200)
+            if (closed || windowStreamProgrammaticResize) return@launch
+            val d = activity.window.decorView
+            if (d.width > 0 && d.height > 0 &&
+                (d.width != currentVideoWidth || d.height != currentVideoHeight)) {
+                Log.i("SpaceOsVideoOutput",
+                    "Window stream resize not accepted by host; snap to ${currentVideoWidth}x${currentVideoHeight}")
+                configureStreamWindow(currentVideoWidth, currentVideoHeight)
+            }
+        }
+    }
+
+    private suspend fun awaitDecorSize(decor: View, width: Int, height: Int): Boolean =
+        withTimeoutOrNull(5_000) {
+            if (decor.width != width || decor.height != height) {
+                suspendCancellableCoroutine<Unit> { continuation ->
+                    val listener = object : View.OnLayoutChangeListener {
+                        override fun onLayoutChange(
+                            view: View, left: Int, top: Int, right: Int, bottom: Int,
+                            oldLeft: Int, oldTop: Int, oldRight: Int, oldBottom: Int,
+                        ) {
+                            if (decor.width == width && decor.height == height &&
+                                continuation.isActive
+                            ) {
+                                decor.removeOnLayoutChangeListener(this)
+                                continuation.resume(Unit)
                             }
                         }
                     }
-                    true
-                } == true
-                if (viewportReady) {
-                    windowLayoutReady.value = true
-                    rebindVideoViewport()
-                } else {
-                    Log.e("SpaceOsVideoOutput", "Video viewport layout timed out")
+                    decor.addOnLayoutChangeListener(listener)
+                    continuation.invokeOnCancellation {
+                        decor.removeOnLayoutChangeListener(listener)
+                    }
                 }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                Log.e("SpaceOsVideoOutput", "Stream window configuration failed", error)
             }
+            true
+        } == true
+
+    private suspend fun awaitViewportLayout(decor: View): Boolean =
+        withTimeoutOrNull(5_000) {
+            if (!isVideoViewportReady(decor)) {
+                suspendCancellableCoroutine<Unit> { continuation ->
+                    val listener = object : ViewTreeObserver.OnPreDrawListener {
+                        override fun onPreDraw(): Boolean {
+                            if (isVideoViewportReady(decor) && continuation.isActive) {
+                                decor.viewTreeObserver.removeOnPreDrawListener(this)
+                                continuation.resume(Unit)
+                            }
+                            return true
+                        }
+                    }
+                    decor.viewTreeObserver.addOnPreDrawListener(listener)
+                    decor.postInvalidateOnAnimation()
+                    continuation.invokeOnCancellation {
+                        if (decor.viewTreeObserver.isAlive) {
+                            decor.viewTreeObserver.removeOnPreDrawListener(listener)
+                        }
+                    }
+                }
+            }
+            true
+        } == true
+
+    private fun isVideoViewportReady(decor: View): Boolean {
+        if (streamView.width <= 0 || streamView.height <= 0) return false
+        if (videoView.width != streamView.width ||
+            videoView.height != streamView.height ||
+            videoView.left != streamView.left ||
+            videoView.top != streamView.top ||
+            videoView.isLayoutRequested
+        ) return false
+        if (isWindowStream) {
+            // A freely resized container may letterbox StreamView to the video
+            // aspect ratio, so StreamView is allowed to be smaller than decor.
+            return streamView.width <= decor.width + 1 && streamView.height <= decor.height + 1
         }
+        return streamView.width == decor.width && streamView.height == decor.height
     }
 
     override fun close() {
