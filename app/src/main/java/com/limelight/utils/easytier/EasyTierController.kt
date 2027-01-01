@@ -217,6 +217,11 @@ class EasyTierController(
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             setContent {
                 val uiState = remember { mutableStateOf(initialState) }
+                LaunchedEffect(identityRevision) {
+                    val state = uiState.value
+                    val config = state.config ?: return@LaunchedEffect
+                    uiState.value = state.copy(config = config.withStoredIdentity(storedIdentity()))
+                }
                 val dispatch = { action: EasyTierDialogAction ->
                     handleDialogAction(action, uiState.value) { uiState.value = it }
                 }
@@ -268,14 +273,14 @@ class EasyTierController(
                         currentDialog?.dismiss()
                     }
                 } else {
-                    val config = state.config?.withoutRemovedPeers() ?: return
+                    val config = state.config?.withStoredIdentity(storedIdentity())?.withoutRemovedPeers() ?: return
                     if (!saveConfiguration(config, showToast = false)) return
                     vpnCallback.requestVpnPermission()
                     currentDialog?.dismiss()
                 }
             }
             EasyTierDialogAction.SaveConfig -> {
-                val config = state.config?.withoutRemovedPeers() ?: return
+                val config = state.config?.withStoredIdentity(storedIdentity())?.withoutRemovedPeers() ?: return
                 if (!saveConfiguration(config, showToast = true)) return
                 updateState(state.copy(config = config.copy(quickTile = tileEnabled(activity))))
             }
@@ -1042,6 +1047,11 @@ class EasyTierController(
 
     // ==================== 配置管理 ====================
 
+    private fun storedIdentity(): EasyTierSecureModeConfig {
+        val toml = prefs.getString(KEY_TOML_CONFIG, null) ?: Defaults.defaultConfig
+        return EasyTierTomlCodec.parseConfig(toml).secureMode
+    }
+
     private fun loadConfigurationState(): EasyTierConfigUiState? = try {
         loadConfig(activity).second.copy(
                 autoStart = prefs.getBoolean(KEY_AUTO_START, false), quickTile = tileEnabled(activity))
@@ -1069,6 +1079,7 @@ class EasyTierController(
             val updated = EasyTierTomlCodec.rotateIdentity(original)
             val config = EasyTierTomlCodec.parseConfig(updated)
             check(storeConfig(prefs, updated, EasyTierTomlCodec.securityBackup(config)))
+            identityRevision++
             config.secureMode.copy(enabled = current.enabled)
         } catch (_: Exception) {
             showSecurityError()
@@ -1426,6 +1437,8 @@ class EasyTierController(
     internal class ConfigException(val userMessage: String) : IllegalStateException("Invalid EasyTier configuration")
 
     companion object {
+        // Separate PcView instances can have open panels with independent drafts.
+        private var identityRevision by mutableIntStateOf(0)
         private const val KEY_AUTO_START = "auto_start_on_app_launch"
         private const val KEY_TILE_OFFER_PENDING = "pending_tile_offer"
 
